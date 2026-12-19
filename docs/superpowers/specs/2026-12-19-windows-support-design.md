@@ -1,0 +1,239 @@
+# Windows Support
+
+Date: 2026-12-19
+Status: draft, awaiting review
+
+## Problem
+
+`gpm` cross-compiles for Windows and already maps Windows hosts to addon slices, but no Windows
+binary is released, no test runs on Windows, and several code paths assume Unix filesystem
+behavior. A Windows user can build it with `go install` and then hit failures that are hard to
+diagnose, or get an addon that differs from what a macOS or Linux machine installs.
+
+## Goals
+
+- Released `gpm.exe` binaries for Windows amd64 and arm64.
+- Every command works on Windows without Developer Mode or administrator rights.
+- The same manifest and lock install the same file contents on every host, except where a symlink
+  is replaced by a copy of its target.
+- `gpm package` on Windows either produces a correct archive, or says what may be wrong with it.
+- CI runs the test suite on Windows.
+
+## Not included
+
+- **Scoop and winget packages.** Windows users install from the release zip or with `go install`.
+  A package manager entry needs its own repository or submission process and is a separate change.
+- **Code signing.** The binaries are unsigned, so SmartScreen may warn. The docs say so.
+- **arm64 test runs.** CI builds arm64 but runs tests on amd64 only.
+- **32-bit Windows.**
+
+## Evidence so far
+
+Building for both architectures and `go vet` (which type-checks the tests) pass with
+`GOOS=windows` on `origin/main` at `2f55813`. Nothing has been run on Windows. The runtime
+behavior below comes from reading this repository and the Go 1.26.2 standard library, so the
+Windows CI job lands first and its results take precedence over this document.
+
+## Design
+
+### 1. Symlinks on install
+
+Creating a symlink on Windows needs Developer Mode or a privilege ordinary users lack. Addons
+contain them mainly inside macOS `.framework` bundles.
+
+**Copy fallback.** `symlink.Tree.Materialize` still tries to create links. If Windows refuses
+because the privilege is missing (`ERROR_PRIVILEGE_NOT_HELD`), it copies each link's target to the
+link's path instead. Any other error still fails the install. All existing containment and cycle
+validation runs first and is unchanged.
+
+Rules for copying:
+
+- It uses the same `os.Root` handle as link creation, so a copy cannot read or write outside the
+  addon.
+- A link is copied only after every link it traverses, and every link beneath its target directory,
+  has been copied. This is stricter than the current ordering, which covers only traversed links.
+- A link whose target contains the link itself, or a cycle between directories that contain links
+  to each other, is an install error because it has no finite copy.
+- A link whose target does not exist is skipped with a warning.
+- Copied files and bytes count against the existing entry limit and `--max-extract-size`. Without
+  this, nested links could expand a small archive without bound.
+
+`Materialize` therefore takes a budget and returns the links it copied and skipped. The archive
+path passes what remains in its `extractGuard`; the installer passes a budget built from the same
+limits.
+
+No state schema change is needed. `.gpm-state.toml` is measured from the installed tree, so copies
+are recorded as ordinary files.
+
+**Git sources.** Without symlink support, Git for Windows checks out each link as a text file
+holding the target path. After checkout, the git fetcher reads `git ls-files -s -z`, finds entries
+with mode `120000` that are regular files on disk, and returns them in a new
+`FetchResult.PlaceholderSymlinks` map of path to target. The installer treats those paths as
+symlinks in `copyTree` and in the `source_path` symlink check. Links outside the installed subtree
+stay ignored, as today.
+
+### 2. Git checkout settings
+
+The git fetcher passes these for every command, overriding user configuration:
+
+- `core.autocrlf=false` and `core.eol=lf`, on all hosts. An addon's own `.gitattributes` still
+  applies, so a file marked `eol=crlf` is CRLF everywhere.
+- `core.longpaths=true`, on Windows only.
+
+This changes results on macOS or Linux only for users who set `core.autocrlf=true` or a
+non-default `core.eol`.
+
+### 3. Files in use
+
+Renaming or deleting an addon folder can fail while the Godot editor has one of its DLLs open.
+Antivirus scanners cause the same errors briefly.
+
+A new `internal/filesystem` package provides `Rename` and `RemoveAll`. On Windows they retry
+`ERROR_SHARING_VIOLATION` and `ERROR_ACCESS_DENIED` with backoff for up to two seconds, then return
+an error that reads:
+
+> could not replace addons/example: a file in it may be in use. Close the Godot editor and try
+> again.
+
+On other hosts they call the `os` functions directly. The installer swap, backup recovery,
+`gpm remove`, and the temp-file renames for the manifest, lock, state, index, and archives all use
+them.
+
+- If the first rename fails, the installed addon is untouched, as today.
+- If the new addon is in place but its `.gpm-backup` cannot be deleted, the install succeeds with a
+  warning. The next install of that addon retries the cleanup, as it does now.
+- If `gpm remove` fails partway, some files may already be gone. The manifest and lock are not yet
+  changed, so running it again after closing the editor finishes the job.
+
+### 4. Names and paths
+
+`ValidateAddonName` covers addon names, `install_as`, and the packager's `name`. On **every** host
+it additionally rejects:
+
+- control characters and any of `< > : " | ? *`
+- a trailing dot or space
+- reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`), in any case
+  and with any extension
+
+`source_path` additionally rejects backslashes, a leading `/`, and drive prefixes on every host.
+
+These apply everywhere because `addons.toml` is shared: a name that works only on Linux would break
+a teammate on Windows. This is a compatibility break for any project already using such a name; the
+error names the offending value.
+
+Archive entries are checked only on Windows, because an unusual filename inside a third-party addon
+is harmless elsewhere. `safeJoin` rejects entries that fail `filepath.IsLocal`, which covers
+reserved names and alternate data streams (`file.gd:stream`).
+
+### 5. `gpm package` on Windows
+
+**Executable files.** `gpm-package.toml` gains an optional key:
+
+```toml
+[package]
+executable = ["bin/helper", "tools/**/*.sh"]
+```
+
+Patterns are relative to `addon_path` and use the same syntax and validation as `[package.slices]`.
+
+| `executable` | Result |
+| --- | --- |
+| Absent | The executable bit on disk decides, as today. Windows adds a warning. |
+| Present | The list alone decides, on every host. Files not listed are `0644`. |
+| Empty list | No file is executable, and there is no warning. |
+
+Making the list authoritative is what lets Windows and Linux produce the same archive. A pattern
+that matches no regular file is a manifest error, since it is probably a typo. Most addons can use
+an empty list: Godot loads shared libraries without needing the bit.
+
+Older `gpm` versions reject unknown keys, so an author who adds this needs the new version. People
+installing the addon are unaffected.
+
+**Broken symlinks.** On Windows, packaging runs `git ls-files -s -z` in the addon folder. If an
+entry recorded as a symlink is a regular file whose content is still the link target, packaging
+stops with a manifest error (exit 3) naming the file and explaining how to enable symlinks and
+check it out again. A link the author deliberately replaced with real content is accepted. If Git
+is missing or the folder is not in a repository, the check is skipped with a warning.
+
+**Line endings.** The packager archives the bytes on disk. The docs recommend a `.gitattributes`
+file so every machine checks out the same bytes.
+
+### 6. Shared Git helper
+
+The packager must not depend on the fetcher, and both now run Git. The existing environment
+cleanup and hardened command construction move from `internal/source/git.go` into
+`internal/gitcommand`, together with the `ls-files` parser.
+
+### 7. Warnings
+
+`verbosef` output appears only with `--verbose`, which is too quiet for "this archive may be
+wrong". `AddonResult` and `packager.Result` gain an optional `warnings` list:
+
+- Text mode prints each to stderr as `warning: ...`, unless `--quiet` is set.
+- JSON mode includes `"warnings": [...]`, omitted when empty.
+
+It carries the copied and skipped links, leftover backups, and the packaging warnings above.
+Existing `--verbose` diagnostics do not change. Warnings never change the exit code.
+
+### 8. Release and CI
+
+- `.goreleaser.yaml` adds `windows` to `goos` and packages it as a zip. The Homebrew cask must
+  still contain only macOS and Linux, which a local snapshot release confirms.
+- `ci.yml` adds a `windows-latest` job that builds, vets, and tests. It omits `-race`, which the
+  Linux job covers. Making it a required check is a repository setting you change by hand.
+- A root `.gitattributes` uses LF for text and marks `testdata` as `-text`, so fixtures with
+  deliberate CRLF or byte-order marks survive checkout.
+
+### 9. Documentation
+
+- `installation.md` and `README.md`: Windows install steps, `PATH`, and the SmartScreen warning.
+- `sources.md` and `project-layout.md`: copied symlinks. Because a copied `.framework` no longer
+  has its original structure, export macOS and iOS builds from a machine with symlinks enabled.
+- `slices.md`: the `executable` key and `.gitattributes` advice.
+- `json-output.md`: `warnings`.
+- `manifest.md`: the stricter names and paths.
+- `troubleshooting.md`: files in use, symlinks, and long paths.
+
+Only `website/docs` changes. Versioned snapshots stay as they are.
+
+## Testing
+
+GitHub's Windows runners can usually create symlinks, so they will not exercise the fallback by
+themselves. Package-level variables for link creation and for recognizing the privilege error let
+tests force it on every host.
+
+- **Symlinks:** framework layout copied correctly; link inside a linked directory; self-containing
+  and mutually containing links rejected; missing target skipped; byte and entry limits enforced;
+  other errors not treated as a missing privilege.
+- **Git:** LF content with `core.autocrlf=true` configured; a repository checked out with
+  `core.symlinks=false` installs the link targets' content.
+- **Files in use:** injected failures cover retry, rollback, and leftover backups. A Windows-only
+  test holds a real file open during an install and checks that the old addon survives.
+- **Names:** table tests for each rejected form, run on every host.
+- **Packaging:** each row of the `executable` table; a listed file produces the same archive bytes
+  whether or not its disk bit is set; unmatched pattern; placeholder symlink rejected.
+- **Existing tests:** those using `chmod` to force failures skip on Windows. The one running
+  `grep` is rewritten in Go. Symlink tests go through a helper that skips when links are
+  unavailable locally but fails in CI, so coverage cannot disappear unnoticed.
+
+Before the first release, someone should check on a real Windows machine, without Developer Mode:
+install from each source type, update with the Godot editor open, run the interactive `add` screens,
+and run `gpm package`.
+
+## Order of work
+
+1. `.gitattributes`, the Windows CI job, and test fixes. This shows what actually fails.
+2. `internal/gitcommand`, checkout settings, and name and path validation.
+3. `internal/filesystem` and the files-in-use handling.
+4. Warnings, then the symlink copy fallback and Git placeholders.
+5. Packaging: `executable` and the broken-symlink check.
+6. GoReleaser and documentation. Releasing comes last, so no binary ships before the fixes.
+
+## Alternatives considered
+
+- **Require Developer Mode.** Simpler, but a Windows user would need a system setting changed to
+  install an addon whose symlinks they never use.
+- **Skip symlinks on Windows.** Avoids copying, but leaves incomplete addons with no clear failure.
+- **Block `gpm package` on Windows.** Safe, but most addons package correctly there.
+- **Read executable bits from Git.** Needs no configuration, but misses compiled files, which are
+  often not committed.
