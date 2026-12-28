@@ -104,12 +104,8 @@ func placeholderSymlinks(ctx context.Context, directory string) (map[string]stri
 	}
 	defer func() { _ = root.Close() }()
 
-	pathsIgnoringCase := make(map[string][]string, len(entries))
-	for _, entry := range entries {
-		key := strings.ToLower(entry.Path)
-		pathsIgnoringCase[key] = append(pathsIgnoringCase[key], entry.Path)
-	}
 	var placeholders map[string]string
+	information := map[string]fs.FileInfo{}
 	for _, entry := range entries {
 		if entry.Mode != gitcommand.SymlinkMode {
 			continue
@@ -133,32 +129,59 @@ func placeholderSymlinks(ctx context.Context, directory string) (map[string]stri
 		if err != nil {
 			return nil, &output.FetchError{Err: err}
 		}
-		if other, shared := sharedFile(root, entry.Path, info, pathsIgnoringCase[strings.ToLower(entry.Path)]); shared {
-			return nil, &output.InstallError{Err: fmt.Errorf(
-				"the repository contains symbolic link %q and %q, which are one file on this machine", entry.Path, other)}
-		}
 		if placeholders == nil {
 			placeholders = map[string]string{}
 		}
 		placeholders[entry.Path] = string(target)
+		information[entry.Path] = info
+	}
+	if err := requireUnsharedPlaceholders(root, entries, information); err != nil {
+		return nil, err
 	}
 	return placeholders, nil
 }
 
-// sharedFile finds which of paths, besides linkPath itself, was checked out to
-// the same file, as happens where the filesystem ignores case. The file may then
-// hold the other entry's content rather than the link's target.
-func sharedFile(root *os.Root, linkPath string, linkInfo fs.FileInfo, paths []string) (string, bool) {
-	for _, other := range paths {
-		if other == linkPath {
-			continue
-		}
-		info, err := root.Lstat(filepath.FromSlash(other))
-		if err == nil && os.SameFile(linkInfo, info) {
-			return other, true
+// requireUnsharedPlaceholders refuses a checkout in which a symlink's placeholder
+// and another entry are one file, as happens where the filesystem equates their
+// names. The file may then hold the other entry's content rather than the link's
+// target.
+//
+// Files are compared by identity, because no rule for folding names matches every
+// filesystem. Grouping placeholders by size and modification time, which are
+// equal for one file, avoids comparing every placeholder with every entry.
+func requireUnsharedPlaceholders(
+	root *os.Root, entries []gitcommand.IndexEntry, placeholders map[string]fs.FileInfo,
+) error {
+	if len(placeholders) == 0 {
+		return nil
+	}
+	type signature struct {
+		size     int64
+		modified int64
+	}
+	signatureOf := func(info fs.FileInfo) signature {
+		return signature{size: info.Size(), modified: info.ModTime().UnixNano()}
+	}
+	candidates := map[signature][]string{}
+	for _, entry := range entries {
+		if info, found := placeholders[entry.Path]; found {
+			candidates[signatureOf(info)] = append(candidates[signatureOf(info)], entry.Path)
 		}
 	}
-	return "", false
+	for _, entry := range entries {
+		info, err := root.Lstat(filepath.FromSlash(entry.Path))
+		if err != nil {
+			continue
+		}
+		for _, linkPath := range candidates[signatureOf(info)] {
+			if linkPath != entry.Path && os.SameFile(placeholders[linkPath], info) {
+				return &output.InstallError{Err: fmt.Errorf(
+					"the repository contains symbolic link %q and %q, which are one file on this machine",
+					linkPath, entry.Path)}
+			}
+		}
+	}
+	return nil
 }
 
 func runGit(ctx context.Context, directory string, args ...string) error {

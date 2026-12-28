@@ -219,3 +219,32 @@ func TestGitFetchDoesNotMistakeAFileForAPlaceholder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"PLUGIN.CFG": "elsewhere"}, result.PlaceholderSymlinks)
 }
+
+// Go lowercases neither of these names to the other, yet a macOS volume that
+// ignores case opens one file for both.
+func TestGitFetchRejectsAPlaceholderSharingAFileUnderAnotherUnicodeSpelling(t *testing.T) {
+	const longS = "\u017fource.gd"
+	require.NotEqual(t, strings.ToLower("source.gd"), strings.ToLower(longS))
+
+	repository := makeRepositoryWithLinks(t, map[string]string{"source.gd": "elsewhere", longS: "another"})
+	checkOutLinksAsFiles(t)
+	temporaryRoot := t.TempDir()
+	probe := filepath.Join(temporaryRoot, "source.gd")
+	require.NoError(t, os.WriteFile(probe, nil, 0o644))
+	_, statErr := os.Lstat(filepath.Join(temporaryRoot, longS))
+	require.NoError(t, os.Remove(probe))
+	testsupport.SetTemporaryDirectory(t, temporaryRoot)
+
+	result, err := (&GitFetcher{}).Fetch(t.Context(), manifest.AddonSpec{
+		Source: manifest.SourceGit, URL: repository, Version: "links",
+	})
+
+	if statErr == nil {
+		require.Equal(t, output.ExitInstall, output.CodeFor(err))
+		require.ErrorContains(t, err, "one file on this machine")
+		requireTemporaryRootEmpty(t, temporaryRoot)
+		return
+	}
+	require.NoError(t, err)
+	require.Len(t, result.PlaceholderSymlinks, 2)
+}
