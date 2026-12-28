@@ -96,6 +96,12 @@ over 4096 bytes is a fetch error. The installer treats those paths, and `Uncreat
 symlinks in `copyTree` and in the checks on `source_path` and an auto-detected `addons/`. Links outside
 the installed subtree stay ignored, as today.
 
+An archive or a Git index may spell a path differently from the disk where the filesystem ignores
+case. The installer changes each reported path to its spelling on disk, found by file identity, and
+then compares exactly. Ignoring case instead would confuse separate files on a filesystem that
+distinguishes it. If a link and another entry were checked out to one file, the fetch fails, because
+the file may not hold the link's target.
+
 ### 2. Git checkout settings
 
 The git fetcher passes these for every command, overriding user configuration:

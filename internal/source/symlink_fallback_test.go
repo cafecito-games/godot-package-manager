@@ -197,3 +197,25 @@ func TestGitFetchRejectsAPlaceholderTooLargeToBeATarget(t *testing.T) {
 	require.ErrorContains(t, err, "huge")
 	requireTemporaryRootEmpty(t, temporaryRoot)
 }
+
+func TestGitFetchDoesNotMistakeAFileForAPlaceholder(t *testing.T) {
+	repository := makeRepositoryWithLinks(t, map[string]string{"PLUGIN.CFG": "elsewhere"})
+	checkOutLinksAsFiles(t)
+	temporaryRoot := t.TempDir()
+	ignoresCase := testsupport.IgnoresCase(t, temporaryRoot)
+	testsupport.SetTemporaryDirectory(t, temporaryRoot)
+
+	result, err := (&GitFetcher{}).Fetch(t.Context(), manifest.AddonSpec{
+		Source: manifest.SourceGit, URL: repository, Version: "links",
+	})
+
+	if ignoresCase {
+		require.Equal(t, output.ExitInstall, output.CodeFor(err))
+		require.ErrorContains(t, err, "PLUGIN.CFG")
+		require.ErrorContains(t, err, "plugin.cfg")
+		requireTemporaryRootEmpty(t, temporaryRoot)
+		return
+	}
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"PLUGIN.CFG": "elsewhere"}, result.PlaceholderSymlinks)
+}

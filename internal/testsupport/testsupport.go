@@ -78,6 +78,21 @@ func SetTemporaryDirectory(t *testing.T, directory string) {
 	}
 }
 
+// IgnoresCase reports whether names in directory that differ only in case are
+// one file, which depends on the volume rather than on the operating system.
+func IgnoresCase(t *testing.T, directory string) bool {
+	t.Helper()
+	probe := filepath.Join(directory, "case-probe")
+	if err := os.WriteFile(probe, nil, 0o644); err != nil {
+		t.Fatalf("creating case probe: %v", err)
+	}
+	_, err := os.Lstat(filepath.Join(directory, "CASE-PROBE"))
+	if removeErr := os.Remove(probe); removeErr != nil {
+		t.Fatalf("removing case probe: %v", removeErr)
+	}
+	return err == nil
+}
+
 // PackagedExecutableMode is the archive mode of a file whose executable bit was
 // set on disk. Windows has no such bit, so the packager records a plain file.
 func PackagedExecutableMode() os.FileMode {

@@ -104,6 +104,11 @@ func placeholderSymlinks(ctx context.Context, directory string) (map[string]stri
 	}
 	defer func() { _ = root.Close() }()
 
+	pathsIgnoringCase := make(map[string][]string, len(entries))
+	for _, entry := range entries {
+		key := strings.ToLower(entry.Path)
+		pathsIgnoringCase[key] = append(pathsIgnoringCase[key], entry.Path)
+	}
 	var placeholders map[string]string
 	for _, entry := range entries {
 		if entry.Mode != gitcommand.SymlinkMode {
@@ -128,12 +133,32 @@ func placeholderSymlinks(ctx context.Context, directory string) (map[string]stri
 		if err != nil {
 			return nil, &output.FetchError{Err: err}
 		}
+		if other, shared := sharedFile(root, entry.Path, info, pathsIgnoringCase[strings.ToLower(entry.Path)]); shared {
+			return nil, &output.InstallError{Err: fmt.Errorf(
+				"the repository contains symbolic link %q and %q, which are one file on this machine", entry.Path, other)}
+		}
 		if placeholders == nil {
 			placeholders = map[string]string{}
 		}
 		placeholders[entry.Path] = string(target)
 	}
 	return placeholders, nil
+}
+
+// sharedFile finds which of paths, besides linkPath itself, was checked out to
+// the same file, as happens where the filesystem ignores case. The file may then
+// hold the other entry's content rather than the link's target.
+func sharedFile(root *os.Root, linkPath string, linkInfo fs.FileInfo, paths []string) (string, bool) {
+	for _, other := range paths {
+		if other == linkPath {
+			continue
+		}
+		info, err := root.Lstat(filepath.FromSlash(other))
+		if err == nil && os.SameFile(linkInfo, info) {
+			return other, true
+		}
+	}
+	return "", false
 }
 
 func runGit(ctx context.Context, directory string, args ...string) error {

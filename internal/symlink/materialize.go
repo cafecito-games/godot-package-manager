@@ -234,14 +234,23 @@ func (t *Tree) copyOrder(resolved map[string]string) ([]Entry, error) {
 func (t *Tree) copyTargets(root *os.Root, ordered []Entry, resolved map[string]string, budget Budget) (Fallback, error) {
 	var fallback Fallback
 	for _, link := range ordered {
-		// The tree rather than the disk says whether the target exists, so a
-		// target Windows cannot even name is missing instead of an error.
-		target, exists := t.occupied[foldKey(resolved[foldKey(link.Path)])]
+		source := resolved[foldKey(link.Path)]
+		// The tree is asked first, so that a target Windows cannot even name is
+		// missing instead of an error.
+		_, exists := t.occupied[foldKey(source)]
+		if exists {
+			// The tree ignores case, but the disk may not.
+			_, err := root.Lstat(filepath.FromSlash(source))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return Fallback{}, fmt.Errorf("reading the target of symbolic link %q: %w", link.Path, err)
+			}
+			exists = err == nil
+		}
 		if !exists {
 			fallback.Skipped = append(fallback.Skipped, link)
 			continue
 		}
-		if err := copyPath(root, target.spelling, link.Path, &budget); err != nil {
+		if err := copyPath(root, source, link.Path, &budget); err != nil {
 			return Fallback{}, fmt.Errorf("copying the target of symbolic link %q: %w", link.Path, err)
 		}
 		fallback.Copied = append(fallback.Copied, link)

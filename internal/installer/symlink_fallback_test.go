@@ -118,9 +118,9 @@ func TestInstallRefusesReportedLinksLikeRealOnes(t *testing.T) {
 		{"escaping target", map[string]string{"addons/dlg/evil": "../../demo/project"}, "", "evil"},
 		{"self-containing target", map[string]string{"addons/dlg/evil": "."}, "", "evil"},
 		{"link beside the addon", map[string]string{"addons/other": "dlg"}, "", "addons/other"},
-		{"addons itself", map[string]string{"Addons": "demo"}, "", "Addons"},
+		{"addons itself", map[string]string{"addons": "demo"}, "", "addons"},
 		{"source_path is a link", map[string]string{"alias": "addons/dlg"}, "alias", "alias"},
-		{"source_path passes through a link", map[string]string{"demo/alias": "../addons"}, "Demo/Alias/dlg", "Alias"},
+		{"source_path passes through a link", map[string]string{"demo/alias": "../addons"}, "demo/alias/dlg", "demo/alias"},
 	}
 	for _, testCase := range cases {
 		files := map[string]string{"addons/dlg/plugin.cfg": "x", "demo/project": "x"}
@@ -131,10 +131,6 @@ func TestInstallRefusesReportedLinksLikeRealOnes(t *testing.T) {
 			t.Run(testCase.name+" from "+name, func(t *testing.T) {
 				testsupport.Replace(t, &symlink.CreateLink, testsupport.RefuseSymlink)
 				addonsDir := t.TempDir()
-				if testCase.name == "source_path passes through a link" {
-					// The spelling differs, as it may where the filesystem ignores case.
-					require.NoError(t, os.MkdirAll(filepath.Join(fetched.Dir, "Demo"), 0o755))
-				}
 
 				_, err := Install(fetched, manifest.AddonSpec{Name: "dlg", SourcePath: testCase.sourcePath}, addonsDir, source.Limits{})
 

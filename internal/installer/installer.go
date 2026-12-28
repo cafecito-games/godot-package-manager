@@ -38,11 +38,15 @@ type Result struct {
 // Where the machine does not allow symlinks, the addon gets copies of their
 // targets instead. limits bounds those copies, and nothing else.
 func Install(fetched source.FetchResult, spec manifest.AddonSpec, addonsDir string, limits source.Limits) (result Result, err error) {
-	links := newRecordedLinks(fetched)
-	sourceRoot, err := resolveSourcePath(fetched.Dir, spec.SourcePath, links)
+	links, err := newRecordedLinks(fetched)
 	if err != nil {
-		return Result{}, err
+		return Result{}, wrapInstallError(err)
 	}
+	sourceFolder, err := resolveSourcePath(fetched.Dir, spec.SourcePath, links)
+	if err != nil {
+		return Result{}, wrapInstallError(err)
+	}
+	sourceRoot := filepath.Join(fetched.Dir, filepath.FromSlash(sourceFolder))
 
 	if err := os.MkdirAll(addonsDir, 0o755); err != nil {
 		return Result{}, &output.InstallError{Err: err}
@@ -67,15 +71,11 @@ func Install(fetched source.FetchResult, spec manifest.AddonSpec, addonsDir stri
 		}
 	}()
 
-	links, err = links.beneath(fetched.Dir, sourceRoot)
-	if err != nil {
-		return Result{}, wrapInstallError(err)
-	}
 	budget := limits.CopyBudget()
 	if fetched.CopyBudget != nil {
 		budget = *fetched.CopyBudget
 	}
-	fallback, err := copyTree(sourceRoot, staging, spec.Exclude, links, budget)
+	fallback, err := copyTree(sourceRoot, staging, spec.Exclude, links.beneath(sourceFolder), budget)
 	if err != nil {
 		return Result{}, wrapInstallError(err)
 	}
@@ -230,10 +230,11 @@ func containmentCheck(addonsDir, destination string) error {
 	return nil
 }
 
-// resolveSourcePath returns the directory within root to install. When
-// sourcePath is set it is used directly. Otherwise a single addons/<name>/
-// directory is auto-detected; if no addons/ dir exists, root is used. links are
-// refused in the same places as symlinks on disk.
+// resolveSourcePath returns the directory within root to install, relative to
+// root, spelled as on disk, and with "/" separators. When sourcePath is set it is
+// used directly. Otherwise a single addons/<name>/ directory is auto-detected; if
+// no addons/ dir exists, root is used. links are refused in the same places as
+// symlinks on disk.
 func resolveSourcePath(root, sourcePath string, links recordedLinks) (string, error) {
 	cleanRoot := filepath.Clean(root)
 	if sourcePath != "" {
@@ -242,7 +243,8 @@ func resolveSourcePath(root, sourcePath string, links recordedLinks) (string, er
 		if cleanResolved != cleanRoot && !strings.HasPrefix(cleanResolved, cleanRoot+string(os.PathSeparator)) {
 			return "", &output.InstallError{Err: fmt.Errorf("source_path %q escapes the fetched source root", sourcePath)}
 		}
-		if err := requireNoSymlinkBetween(cleanRoot, cleanResolved, sourcePath, links); err != nil {
+		folder, err := spellWithoutSymlinks(cleanRoot, cleanResolved, sourcePath, links)
+		if err != nil {
 			return "", err
 		}
 		info, err := os.Lstat(cleanResolved)
@@ -252,27 +254,33 @@ func resolveSourcePath(root, sourcePath string, links recordedLinks) (string, er
 		if !info.IsDir() {
 			return "", &output.InstallError{Err: fmt.Errorf("source_path %q is not a directory", sourcePath)}
 		}
-		return cleanResolved, nil
+		return folder, nil
 	}
-	for _, link := range links.sorted() {
-		// Checked here because a link that was not created is not on disk to find.
-		key := linkKey(link.Path)
-		if key == "addons" || path.Dir(key) == "addons" {
-			return "", &output.InstallError{Err: fmt.Errorf(
-				"addon source contains an unsupported symlink: %s", link.Path)}
-		}
+	addonsName, isLink, err := links.lookUp("", "addons")
+	if err != nil {
+		return "", err
 	}
-	addonsDir := filepath.Join(cleanRoot, "addons")
+	if isLink {
+		return "", unsupportedLinkError(addonsName)
+	}
+	addonsDir := filepath.Join(cleanRoot, addonsName)
 	addonsInfo, err := os.Lstat(addonsDir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			// No addons/ directory: install from the fetched root.
-			return cleanRoot, nil
+			return ".", nil
 		}
 		return "", &output.InstallError{Err: fmt.Errorf("reading addons directory: %w", err)}
 	}
 	if addonsInfo.Mode()&os.ModeSymlink != 0 {
-		return "", &output.InstallError{Err: fmt.Errorf("addon source contains an unsupported symlink: addons")}
+		return "", unsupportedLinkError(addonsName)
+	}
+	for _, link := range links.beneath(addonsName) {
+		// Checked apart from the entries because a link that was not created is not
+		// one of them.
+		if path.Dir(link.Path) == "." {
+			return "", unsupportedLinkError(path.Join(addonsName, link.Path))
+		}
 	}
 	entries, err := os.ReadDir(addonsDir)
 	if err != nil {
@@ -281,8 +289,7 @@ func resolveSourcePath(root, sourcePath string, links recordedLinks) (string, er
 	var directories []string
 	for _, entry := range entries {
 		if entry.Type()&os.ModeSymlink != 0 {
-			return "", &output.InstallError{Err: fmt.Errorf(
-				"addon source contains an unsupported symlink: %s", filepath.Join("addons", entry.Name()))}
+			return "", unsupportedLinkError(path.Join(addonsName, entry.Name()))
 		}
 		if entry.IsDir() {
 			directories = append(directories, entry.Name())
@@ -290,50 +297,63 @@ func resolveSourcePath(root, sourcePath string, links recordedLinks) (string, er
 	}
 	switch len(directories) {
 	case 1:
-		return filepath.Join(addonsDir, directories[0]), nil
+		return path.Join(addonsName, directories[0]), nil
 	case 0:
-		return cleanRoot, nil
+		return ".", nil
 	default:
 		return "", &output.InstallError{Err: fmt.Errorf(
 			"fetched source has multiple directories under addons/; set source_path explicitly")}
 	}
 }
 
-func requireNoSymlinkBetween(cleanRoot, cleanTarget, rawSourcePath string, links recordedLinks) error {
+func unsupportedLinkError(name string) error {
+	return &output.InstallError{Err: fmt.Errorf("addon source contains an unsupported symlink: %s", name)}
+}
+
+// spellWithoutSymlinks returns cleanTarget relative to cleanRoot, spelled as on
+// disk, and refuses it if any component is a symlink.
+func spellWithoutSymlinks(cleanRoot, cleanTarget, rawSourcePath string, links recordedLinks) (string, error) {
 	relative, err := filepath.Rel(cleanRoot, cleanTarget)
 	if err != nil || relative == "." {
-		return nil
+		return ".", nil
 	}
 	traversed := cleanRoot
 	walked := ""
 	for component := range strings.SplitSeq(relative, string(os.PathSeparator)) {
-		traversed = filepath.Join(traversed, component)
-		walked = path.Join(walked, component)
-		if links.contains(walked) {
-			return &output.InstallError{Err: fmt.Errorf(
-				"addon source contains an unsupported symlink: %s", component)}
+		spelled, isLink, err := links.lookUp(walked, component)
+		if err != nil {
+			return "", err
 		}
+		walked = path.Join(walked, spelled)
+		if isLink {
+			return "", unsupportedLinkError(walked)
+		}
+		traversed = filepath.Join(traversed, spelled)
 		info, err := os.Lstat(traversed)
 		if err != nil {
-			return &output.InstallError{Err: fmt.Errorf("source_path %q in fetched source: %w", rawSourcePath, err)}
+			return "", &output.InstallError{Err: fmt.Errorf("source_path %q in fetched source: %w", rawSourcePath, err)}
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return &output.InstallError{Err: fmt.Errorf(
-				"addon source contains an unsupported symlink: %s", component)}
+			return "", unsupportedLinkError(walked)
 		}
 	}
-	return nil
+	return walked, nil
 }
 
 // copyTree recursively copies source to destination, materializing relative
 // symlinks whose targets stay within destination and rejecting symlinks whose
-// targets are absolute or escape destination. links, relative to source, are
-// treated as though they were symlinks on disk.
-func copyTree(source, destination string, excludeDirs []string, links recordedLinks, budget symlink.Budget) (symlink.Fallback, error) {
+// targets are absolute or escape destination. links, relative to source and
+// spelled as on disk, are treated as though they were symlinks on disk.
+func copyTree(source, destination string, excludeDirs []string, links []symlink.Entry, budget symlink.Budget) (symlink.Fallback, error) {
 	excludeSet := make(map[string]struct{}, len(excludeDirs))
 	for _, excludeDir := range excludeDirs {
 		excludeSet[cleanExcludeDir(excludeDir)] = struct{}{}
 	}
+	linkPaths := make(map[string]struct{}, len(links))
+	for _, link := range links {
+		linkPaths[link.Path] = struct{}{}
+	}
+	skippedDirectories := map[string]struct{}{}
 	symlinks := symlink.NewTree()
 
 	walkErr := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
@@ -351,12 +371,13 @@ func copyTree(source, destination string, excludeDirs []string, links recordedLi
 			}
 			return os.MkdirAll(destination, 0o755)
 		}
+		relativeSlash := filepath.ToSlash(relative)
 		if entry.IsDir() {
 			if _, excluded := excludeSet[relative]; excluded {
+				skippedDirectories[relativeSlash] = struct{}{}
 				return filepath.SkipDir
 			}
 		}
-		relativeSlash := filepath.ToSlash(relative)
 		if entry.Type()&os.ModeSymlink != 0 {
 			rawTarget, err := os.Readlink(path)
 			if err != nil {
@@ -371,7 +392,7 @@ func copyTree(source, destination string, excludeDirs []string, links recordedLi
 			}
 			return nil
 		}
-		if entry.Type().IsRegular() && links.contains(relativeSlash) {
+		if _, isLink := linkPaths[relativeSlash]; isLink && entry.Type().IsRegular() {
 			// The file only holds the link's target; the link is added below.
 			return nil
 		}
@@ -401,8 +422,8 @@ func copyTree(source, destination string, excludeDirs []string, links recordedLi
 	if walkErr != nil {
 		return symlink.Fallback{}, walkErr
 	}
-	for _, link := range links.sorted() {
-		if isBeneathAny(link.Path, excludeSet) {
+	for _, link := range links {
+		if isBeneathAny(link.Path, skippedDirectories) {
 			continue
 		}
 		if err := symlinks.AddSymlink(link.Path, link.Target); err != nil {
@@ -416,10 +437,10 @@ func copyTree(source, destination string, excludeDirs []string, links recordedLi
 	return fallback, err
 }
 
-// isBeneathAny reports whether one of the directories in set contains path.
-func isBeneathAny(linkPath string, set map[string]struct{}) bool {
+// isBeneathAny reports whether one of directories contains linkPath.
+func isBeneathAny(linkPath string, directories map[string]struct{}) bool {
 	for directory := path.Dir(linkPath); directory != "."; directory = path.Dir(directory) {
-		if _, found := set[filepath.FromSlash(directory)]; found {
+		if _, found := directories[directory]; found {
 			return true
 		}
 	}

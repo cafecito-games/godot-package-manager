@@ -132,6 +132,21 @@ func TestMaterializeCopies(t *testing.T) {
 	}
 }
 
+func TestMaterializeCopiesTheTargetOfTheSameCase(t *testing.T) {
+	if testsupport.IgnoresCase(t, t.TempDir()) {
+		t.Skip("this volume ignores case")
+	}
+	refuseLinks(t)
+	tree, root := newTreeOnDisk(t, map[string]string{"File": "upper", "file": "lower"},
+		Entry{"a", "File"}, Entry{"b", "file"}, Entry{"c", "FILE"})
+
+	fallback, err := tree.Materialize(root, generousBudget)
+
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"File": "upper", "file": "lower", "a": "upper", "b": "lower"}, readTree(t, root))
+	require.Equal(t, []string{"c"}, linkPaths(fallback.Skipped))
+}
+
 func TestMaterializeCopyKeepsTheExecutableBit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no executable bit")
