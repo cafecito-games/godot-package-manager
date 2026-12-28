@@ -306,30 +306,41 @@ has one of its files open. The usual cause is the Godot editor, which keeps an
 addon's DLLs open:
 
 ```text
-could not replace addons/example: a file in it may be in use. Close the Godot editor and try again.
+could not replace addons/example: a file in it may be in use. Close the Godot editor and try again (<cause>)
 ```
+
+`<cause>` is the error Windows reported. `gpm remove` says `could not remove`
+instead. Windows reports missing permissions in the same way, so check those if
+no program has the files open.
 
 `gpm` retries for up to two seconds before it reports this, because antivirus
 scanners can hold files open briefly. Close the editor and run the command
 again.
 
 - If `gpm install` or `gpm update` fails this way, the addon that was already
-  installed is unchanged.
+  installed is unchanged. If the error also says that the previous version could
+  not be restored, that version is in the `.gpm-backup` folder it names. The next
+  `gpm install` fetches the addon again and puts that version back before
+  replacing it.
 - If `gpm remove` fails this way, some of the addon's files may already be gone.
   `addons.toml` and `addons.lock` are not changed yet, so running it again
   finishes the job.
 - If the new version is in place but the old one could not be deleted, the
   install succeeds with a warning and leaves an `addons/<name>.gpm-backup`
-  folder. `gpm` removes it the next time it installs that addon. You can also
-  delete it yourself after closing the editor.
+  folder. Every later `gpm install` tries to delete it again, even when the addon
+  is up to date, and repeats the warning until it can. You can also delete it
+  yourself after closing the editor.
+- While that folder cannot be deleted, the addon cannot be replaced again. A
+  `gpm update`, or a `gpm install` that has to reinstall the addon, fails with the
+  error above and leaves the installed version unchanged.
 
 A similar error can name `addons.toml`, `addons.lock`, or another file that `gpm`
 writes. Close the program that has that file open, then try again.
 
 ## Symbolic Links Were Copied On Windows
 
-A [warning](json-output.md#warnings) says that symbolic links were copied. This
-is expected when Windows does not allow `gpm` to create them. The
+A [warning](json-output.md#warnings) says that `gpm` installed copies of symbolic
+links. This is expected when Windows does not allow `gpm` to create them. The
 copies have the same contents as the files they stand in for. Do not export
 macOS or iOS builds from that checkout, because a copied `.framework` no longer
 has its original structure.
@@ -342,8 +353,13 @@ Remove-Item -Recurse -Force addons\example
 gpm install
 ```
 
-An install error about a link that contains itself means the link has no finite
-copy. Turn on Developer Mode, or install that addon on macOS or Linux.
+An install error saying that a link cannot be copied because its target contains
+the link itself means the link has no finite copy. Turn on Developer Mode, install
+that addon on macOS or Linux, or leave the link out by adding a folder that
+contains it to `exclude`.
+
+An error saying that copying symbolic links would exceed the maximum extracted
+size means the copies are too large. Raise `--max-extract-size`.
 
 ## A Path Is Too Long On Windows
 

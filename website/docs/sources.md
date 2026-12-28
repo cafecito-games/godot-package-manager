@@ -83,11 +83,17 @@ privilege that ordinary users lack. When `gpm` is not allowed to create them, it
 copies each link's target to the link's path instead. This applies to every
 source type.
 
-- Each copied link is reported as a [warning](json-output.md#warnings).
-- A link whose target does not exist is skipped with a warning.
-- A link that contains itself, directly or through other links, cannot be copied
-  and is an install error (exit code 5).
-- Copied files count against `--max-extract-size`.
+- Copied links are reported in one [warning](json-output.md#warnings) for each
+  addon, which gives their number and names the first three.
+- A link whose target is not in the installed addon, because it does not exist or
+  is under an `exclude` path, is skipped. Skipped links are reported in the same
+  way, in a second warning.
+- A link whose target contains the link itself, directly or through other links,
+  cannot be copied and is an install error (exit code 5).
+- Links outside the installed folder or under an `exclude` path are ignored.
+- Copied files count against `--max-extract-size`, together with everything
+  extracted from the archive. For a Git source only the copies count. Copies that
+  exceed the limit are an install error (exit code 5).
 
 Copies do not change `addons.lock`, so it stays the same on every host.
 

@@ -189,8 +189,9 @@ rejected:
 - `.` and `..`.
 - Names containing `/`, `\`, control characters, or any of `< > : " | ? *`.
 - Names ending with a dot or a space.
-- Names Windows reserves for devices: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to
-  `COM9`, and `LPT1` to `LPT9`. This applies in any case and with any extension,
+- Names Windows reserves for devices: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`,
+  `CONOUT$`, `COM1` to `COM9`, and `LPT1` to `LPT9`, also with the superscript
+  digits `¹`, `²`, and `³`. This applies in any case and with any extension,
   so `nul` and `con.assets` are rejected too.
 
 Two addons cannot have the same installed name when case is ignored. The
