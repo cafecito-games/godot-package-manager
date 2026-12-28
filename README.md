@@ -1,133 +1,152 @@
-# gpm - Godot Package Manager
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/static/img/wordmark-dark.svg">
+  <img src="website/static/img/wordmark-light.svg" alt="gpm, the Godot Package Manager" width="440">
+</picture>
+
+### Reproducible addons for Godot projects
+
+Declare your addons once. Get the same `addons/` on every machine.
 
 [![CI](https://github.com/cafecito-games/godot-package-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/cafecito-games/godot-package-manager/actions/workflows/ci.yml)
-[![Docs](https://github.com/cafecito-games/godot-package-manager/actions/workflows/docs.yml/badge.svg)](https://github.com/cafecito-games/godot-package-manager/actions/workflows/docs.yml)
-[![Latest Release](https://img.shields.io/github/v/release/cafecito-games/godot-package-manager?display_name=tag&sort=semver)](https://github.com/cafecito-games/godot-package-manager/releases/latest)
-[![Go Reference](https://pkg.go.dev/badge/github.com/cafecito-games/godot-package-manager.svg)](https://pkg.go.dev/github.com/cafecito-games/godot-package-manager)
-[![Go Version](https://img.shields.io/github/go-mod/go-version/cafecito-games/godot-package-manager)](https://github.com/cafecito-games/godot-package-manager/blob/main/go.mod)
-[![License](https://img.shields.io/github/license/cafecito-games/godot-package-manager)](https://github.com/cafecito-games/godot-package-manager/blob/main/LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/cafecito-games/godot-package-manager?display_name=tag&sort=semver&color=3E9BE0)](https://github.com/cafecito-games/godot-package-manager/releases/latest)
+[![Go version](https://img.shields.io/github/go-mod/go-version/cafecito-games/godot-package-manager?color=3E9BE0)](go.mod)
+[![License: MIT](https://img.shields.io/github/license/cafecito-games/godot-package-manager?color=3E9BE0)](LICENSE)
 
-`gpm` is a command-line addon manager for Godot projects. It installs addons
-declared in `addons.toml` into your project's `addons/` directory and writes an
-`addons.lock` file for reproducible installs across machines and CI.
+[Quickstart](https://cafecito-games.github.io/godot-package-manager/docs/quickstart) ·
+[Documentation](https://cafecito-games.github.io/godot-package-manager/) ·
+[Commands](https://cafecito-games.github.io/godot-package-manager/docs/commands) ·
+[Releases](https://github.com/cafecito-games/godot-package-manager/releases)
 
-Full documentation: <https://cafecito-games.github.io/godot-package-manager/>
+</div>
 
-Addons published as platform slices are downloaded one platform at a time; see
-[Platform slices](https://cafecito-games.github.io/godot-package-manager/docs/slices)
-for publishing one with `gpm package` and for consuming one in a project.
+---
+
+`gpm` installs the addons listed in `addons.toml` and pins exactly what it
+installed in `addons.lock`. Commit both files, and teammates and CI get the same
+addons you have.
+
+```console
+$ gpm assetlib add 2598
+added and installed dialogue_engine from AssetLib asset 2598
+
+$ gpm list
+[x] dialogue_engine      archive          1.6.0
+```
+
+## Why gpm?
+
+- **Same addons everywhere.** Git addons are pinned to a commit, and downloads to
+  a SHA-256 checksum.
+- **Works with addons as they are.** Install from the Godot Asset Library, a Git
+  repository, a GitHub release, or any zip or tar URL.
+- **Only the platforms you need.** Addons published as
+  [platform slices](https://cafecito-games.github.io/godot-package-manager/docs/slices)
+  download just the binaries your project targets.
+- **Careful with your project.** Each addon is swapped into place whole, and
+  archives that try to write outside their own directory are rejected.
+- **Made for CI.** One binary, `--json` output, and a distinct exit code for each
+  kind of failure.
 
 ## Install
 
-macOS:
+**Homebrew (macOS)**
 
 ```bash
 brew install --cask cafecito-games/tap/gpm
 ```
 
-Go:
+**Go 1.27 or newer**
 
 ```bash
 go install github.com/cafecito-games/godot-package-manager/cmd/gpm@latest
 ```
 
-Requires Go 1.26.2+ when installing from source. Git sources also require
-`git` on `PATH`.
+**Prebuilt binaries** for macOS and Linux are on the
+[releases page](https://github.com/cafecito-games/godot-package-manager/releases/latest).
 
-## Quick Usage
+Addons that come from Git also need `git` on your `PATH`.
 
-Create a manifest next to `project.godot`:
+## Quick start
 
-```bash
-gpm init
-```
-
-Search Godot AssetLib and add an addon interactively:
+Run these next to your `project.godot`:
 
 ```bash
-gpm assetlib
+gpm init        # create addons.toml
+gpm assetlib    # browse the Asset Library and pick an addon
+git add addons.toml addons.lock
 ```
 
-Press `f` in the AssetLib browser to open the category filter drawer. Selecting
-a category browses that category, and any typed search text is used within the
-selected category. Interactive searches fetch up to 20 results at a time.
-
-Outside a Godot project, AssetLib browsing and search use the latest stable
-Godot version; installing is enabled only inside a project with `addons.toml`.
-
-Or search and add by AssetLib ID:
-
-```bash
-gpm assetlib search dialogue --godot-version 4.2
-gpm assetlib add 2598
-```
-
-Or add one non-interactively:
-
-```bash
-gpm add --name dialogue_manager \
-  --source git \
-  --url https://github.com/nathanhoad/godot_dialogue_manager.git \
-  --version v2.1.0 \
-  --source-path addons/dialogue_manager
-```
-
-Install declared addons:
+On any other machine, or in CI:
 
 ```bash
 gpm install
 ```
 
-Update pins intentionally:
+To move to newer versions, edit `addons.toml` and run `gpm update`.
 
-```bash
-gpm update
-gpm update dialogue_manager
-```
+## The manifest
 
-List configured addons:
-
-```bash
-gpm list
-```
-
-Commit `addons.toml` and `addons.lock` so installs stay reproducible.
-
-## Source Types
-
-`gpm` supports:
-
-- `git`: clone a Git repository at a tag, branch, or commit SHA.
-- `github-release`: download one asset from a GitHub release.
-- `archive`: download a direct HTTP(S) zip or tar archive.
-
-`gpm assetlib add` resolves Godot AssetLib assets to archive URLs and stores
-them as `archive` entries in `addons.toml`.
-
-Use `source_path` when the addon lives inside a subdirectory of the fetched
-source, and `install_as` when the installed directory name should differ from
-the manifest key. Use `exclude` to skip addon subdirectories you do not want
-installed:
+`gpm add` and `gpm assetlib` write `addons.toml` for you, and it is easy to edit
+by hand:
 
 ```toml
-[addons.some_addon]
+[addons.dialogue_manager]
+source = "git"
+url = "https://github.com/nathanhoad/godot_dialogue_manager.git"
+version = "v3.4.0"
+source_path = "addons/dialogue_manager"
+
+[addons.dialogue_engine]
 source = "archive"
-url = "https://example.com/some-addon.zip"
-exclude = ["dotnet"]
+url = "https://github.com/Rubonnek/dialogue-engine/releases/download/v1.6.0/dialogue-engine_v1.6.0.zip"
+version = "1.6.0"
 ```
 
-## Development
+| Source | Fetches |
+| --- | --- |
+| `git` | A repository at a tag, branch, or commit |
+| `github-release` | An asset from a GitHub release, including private repositories |
+| `archive` | A zip or tar file from an HTTP(S) URL |
+
+The [manifest reference](https://cafecito-games.github.io/godot-package-manager/docs/manifest)
+covers every field, including `exclude` and `install_as`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `gpm init` | Create a starter `addons.toml` |
+| `gpm assetlib` | Search the Godot Asset Library and add from it |
+| `gpm add` | Add an addon from Git, a GitHub release, or an archive |
+| `gpm install` | Install everything in `addons.toml`, honoring `addons.lock` |
+| `gpm update [addon...]` | Resolve again and rewrite the pins |
+| `gpm list` | Show declared addons and whether they are installed |
+| `gpm remove <addon>` | Remove an addon from the manifest, the lock, and disk |
+| `gpm package` | Split your own addon into per-platform archives |
+
+Run `gpm <command> --help` for flags.
+
+## Why a bird?
+
+The satin bowerbird collects blue things and arranges them around the bower it
+builds from twigs. `gpm` does the same with your addons.
+
+## Contributing
+
+Issues and pull requests are welcome. You need Go 1.27 and
+[golangci-lint](https://golangci-lint.run):
 
 ```bash
-go test ./...
-go test -race ./...
 go build ./cmd/gpm
+go test ./...
+golangci-lint run ./...
 ```
 
-The documentation site lives in `website/`:
+The [development guide](https://cafecito-games.github.io/godot-package-manager/docs/development)
+covers the repository layout and the docs site.
 
-```bash
-cd website
-npm ci
-npm run build
-```
+## License
+
+[MIT](LICENSE) © [Cafecito Games](https://www.cafecito.games/)

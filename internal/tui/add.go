@@ -2,10 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
-	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 )
 
 // wizardState holds the addon fields collected by the wizard. Its methods are
@@ -148,15 +150,16 @@ func (m model) advance() (tea.Model, tea.Cmd) {
 func (m model) View() string {
 	switch m.stage {
 	case 0:
-		view := "Select addon source type:\n\n"
+		var view strings.Builder
+		view.WriteString("Select addon source type:\n\n")
 		for index, choice := range sourceChoices {
 			cursor := "  "
 			if index == m.sourceIdx {
 				cursor = "> "
 			}
-			view += cursor + string(choice) + "\n"
+			view.WriteString(cursor + string(choice) + "\n")
 		}
-		return view + "\n(up/down to move, enter to select, esc to cancel)\n"
+		return view.String() + "\n(up/down to move, enter to select, esc to cancel)\n"
 	case 1:
 		field := m.state.fieldOrder()[m.fieldIdx]
 		return fmt.Sprintf("Enter %s:\n\n%s\n\n(enter to confirm, esc to cancel)\n", field, m.input.View())

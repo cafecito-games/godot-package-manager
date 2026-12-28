@@ -6,7 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/cafecito-games/godot-package-manager/internal/symlink"
@@ -160,8 +160,8 @@ func (tree *addonTree) walk() error {
 	if _, err := symlinks.Validate(); err != nil {
 		return symlinkWalkManifestError("", "", err)
 	}
-	sort.Slice(tree.files, func(left, right int) bool {
-		return tree.files[left].relativePath < tree.files[right].relativePath
+	slices.SortFunc(tree.files, func(left, right treeFile) int {
+		return strings.Compare(left.relativePath, right.relativePath)
 	})
 	for position, file := range tree.files {
 		tree.positions[file.relativePath] = position
@@ -173,8 +173,7 @@ func (tree *addonTree) walk() error {
 }
 
 func symlinkWalkManifestError(fallbackPath, fallbackTarget string, err error) error {
-	var symlinkErr *symlink.Error
-	if errors.As(err, &symlinkErr) {
+	if symlinkErr, ok := errors.AsType[*symlink.Error](err); ok {
 		entryPath := symlinkErr.Path
 		if entryPath == "" {
 			entryPath = fallbackPath
@@ -212,7 +211,7 @@ func openAddonRoot(repositoryRoot, addonPath string) (*os.Root, error) {
 
 	traversed := repositoryRoot
 	prefix := ""
-	for _, component := range strings.Split(addonPath, "/") {
+	for component := range strings.SplitSeq(addonPath, "/") {
 		traversed = filepath.Join(traversed, component)
 		prefix = path.Join(prefix, component)
 		// Checked before anything deeper is addressed, so a symlinked component is

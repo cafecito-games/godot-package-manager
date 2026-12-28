@@ -556,6 +556,12 @@ symbolic-link archive entries; symbolic links with absolute or escaping targets
 are rejected. `gpm package` performs no network access, only ever reads the
 addon subtree, and writes nothing outside the output directory.
 
+That guarantee holds for one `gpm` build. Compressed bytes also depend on the Go
+version `gpm` was built with: builds made with Go 1.27 or newer compress
+differently from earlier ones. Do not re-package and overwrite a version you have
+already published after upgrading `gpm`. Projects that locked it would report a
+checksum mismatch, so publish a new version instead.
+
 Publishing every slice archive, shared-artifact archive, and the index beside
 one another remains the author's job:
 

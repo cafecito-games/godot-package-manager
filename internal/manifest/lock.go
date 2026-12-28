@@ -3,11 +3,13 @@ package manifest
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/cafecito-games/godot-package-manager/internal/atomicfile"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
 )
@@ -140,29 +142,11 @@ func validateLockEntry(name string, entry LockEntry) error {
 // Save writes the lockfile to path as TOML using an atomic rename so a
 // mid-write failure never leaves a corrupted file at path.
 func (lockfile *Lockfile) Save(path string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".addons-lock-*.tmp")
+	err := atomicfile.Write(path, ".addons-lock-*.tmp", func(writer io.Writer) error {
+		return toml.NewEncoder(writer).Encode(lockfile)
+	})
 	if err != nil {
-		return &output.ManifestError{Err: fmt.Errorf("creating temp lockfile: %w", err)}
-	}
-	tmpName := tmp.Name()
-
-	if err := toml.NewEncoder(tmp).Encode(lockfile); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("encoding lockfile %s: %w", path, err)}
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("syncing lockfile %s: %w", path, err)}
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("closing lockfile %s: %w", path, err)}
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("installing lockfile %s: %w", path, err)}
+		return &output.ManifestError{Err: fmt.Errorf("saving lockfile %s: %w", path, err)}
 	}
 	return nil
 }

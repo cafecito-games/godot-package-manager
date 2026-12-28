@@ -1,7 +1,8 @@
 package output
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
 )
@@ -43,9 +44,30 @@ func Render(w io.Writer, jsonMode bool, payload any, textFn func()) error {
 		textFn()
 		return nil
 	}
-	encoder := json.NewEncoder(w)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(payload)
+	return writeJSON(w, payload)
+}
+
+// errorPayload is what a failed command reports under --json.
+type errorPayload struct {
+	Error string   `json:"error"`
+	Code  ExitCode `json:"code"`
+}
+
+// RenderError writes err and the exit code it maps to as indented JSON to w.
+func RenderError(w io.Writer, err error, code ExitCode) error {
+	return writeJSON(w, errorPayload{Error: err.Error(), Code: code})
+}
+
+// writeJSON writes payload to w as indented JSON followed by a newline.
+//
+// An empty list is always written as [] and never as null, so a consumer can
+// iterate a result without checking it first. Names and paths come from archives
+// and filesystems that do not guarantee UTF-8, so an invalid byte is replaced
+// rather than losing the whole document, and map keys are sorted so equal
+// payloads produce equal bytes.
+func writeJSON(w io.Writer, payload any) error {
+	encoder := jsontext.NewEncoder(w, jsontext.WithIndent("  "), jsontext.AllowInvalidUTF8(true))
+	return json.MarshalEncode(encoder, payload, json.Deterministic(true))
 }
 
 // CodeFor maps an error to the exit code the process should return.
@@ -53,17 +75,14 @@ func CodeFor(err error) ExitCode {
 	if err == nil {
 		return ExitOK
 	}
-	var me *ManifestError
-	var fe *FetchError
-	var ie *InstallError
-	switch {
-	case errors.As(err, &me):
+	if _, ok := errors.AsType[*ManifestError](err); ok {
 		return ExitManifest
-	case errors.As(err, &fe):
-		return ExitFetch
-	case errors.As(err, &ie):
-		return ExitInstall
-	default:
-		return ExitGeneric
 	}
+	if _, ok := errors.AsType[*FetchError](err); ok {
+		return ExitFetch
+	}
+	if _, ok := errors.AsType[*InstallError](err); ok {
+		return ExitInstall
+	}
+	return ExitGeneric
 }

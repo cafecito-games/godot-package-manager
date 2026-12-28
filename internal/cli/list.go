@@ -3,15 +3,16 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
+
+	"github.com/spf13/cobra"
 
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
-	"github.com/spf13/cobra"
 )
 
 // addonListing is the per-addon record emitted by `gpm list`.
@@ -44,21 +45,15 @@ func newListCommand(opts *Options) *cobra.Command {
 			verbosef(cmd, opts, "project: %s\nmanifest: %s\nlockfile: %s\nstate: %s\n",
 				discovered.Root, discovered.ManifestPath, discovered.LockPath, discovered.StatePath)
 			state, err := manifest.LoadState(discovered.StatePath)
-			var corrupt *manifest.CorruptStateError
-			if errors.As(err, &corrupt) {
+			if corrupt, ok := errors.AsType[*manifest.CorruptStateError](err); ok {
 				// An unreadable machine-local cache is not a reason to fail a
 				// read-only listing: the slice column is simply empty.
 				verbosef(cmd, opts, "%v\n", corrupt)
 			} else if err != nil {
 				return err
 			}
-			names := make([]string, 0, len(addonManifest.Addons))
-			for name := range addonManifest.Addons {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			listings := make([]addonListing, 0, len(names))
-			for _, name := range names {
+			listings := make([]addonListing, 0, len(addonManifest.Addons))
+			for _, name := range slices.Sorted(maps.Keys(addonManifest.Addons)) {
 				spec := addonManifest.Addons[name]
 				installed := false
 				if info, statErr := os.Stat(filepath.Join(discovered.AddonsDir, spec.InstallName())); statErr == nil {

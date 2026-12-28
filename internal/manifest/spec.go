@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -124,9 +123,7 @@ func (s AddonSpec) Hash() string {
 // then the sorted, deduplicated elements. The count prefix is what keeps two
 // adjacent list fields from borrowing elements from one another.
 func encodeHashedList(values []string) string {
-	normalized := append([]string(nil), values...)
-	sort.Strings(normalized)
-	normalized = slices.Compact(normalized)
+	normalized := slices.Compact(slices.Sorted(slices.Values(values)))
 	encoded := make([]string, 0, len(normalized)+1)
 	encoded = append(encoded, strconv.Itoa(len(normalized)))
 	encoded = append(encoded, normalized...)

@@ -567,14 +567,7 @@ func publishedArtifactResults(index *slice.Index) []ArtifactResult {
 // selection is ordered core-first because that is the order it is extracted in;
 // a reported set is ordered by tag so it is stable to read and to write.
 func sortedSliceIDs(ids []slice.SliceID) []slice.SliceID {
-	if len(ids) == 0 {
-		return nil
-	}
-	sorted := slices.Clone(ids)
-	slices.SortFunc(sorted, func(left, right slice.SliceID) int {
-		return strings.Compare(left.String(), right.String())
-	})
-	return sorted
+	return slices.SortedFunc(slices.Values(ids), slice.SliceID.Compare)
 }
 
 // describeSliceIDs renders a published set for a diagnostic.

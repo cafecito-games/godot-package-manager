@@ -32,7 +32,7 @@ gpm --version
 
 ## Go Install
 
-Requires Go 1.26.2 or newer:
+Requires Go 1.27 or newer:
 
 ```bash
 go install github.com/cafecito-games/godot-package-manager/cmd/gpm@latest
@@ -63,4 +63,4 @@ The local binary is written to the current directory as `gpm`.
 | Git source | `gpm`, `git` |
 | GitHub release source | `gpm`, network access to the GitHub API |
 | Archive source | `gpm`, network access to the archive URL |
-| Repository development | Go 1.26.2+, golangci-lint for local linting |
+| Repository development | Go 1.27+, golangci-lint for local linting |

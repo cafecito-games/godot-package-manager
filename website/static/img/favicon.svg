@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="gpm">
+  <defs><clipPath id="tile"><rect width="512" height="512" rx="116"/></clipPath></defs>
+  <rect width="512" height="512" rx="116" fill="#FBF0DC"/>
+  <g clip-path="url(#tile)"><g transform="translate(-214 -84) scale(1.6)">
+  <path fill="#8FA8BF" d="M306 190L382 194C366 212 340 220 312 216Z"/>
+  <path fill="#B9CCDD" d="M296 136C334 134 368 152 388 184L300 192Z"/>
+    <path fill="#1B2352" d="M330 170C322 116 282 86 236 92C186 98 158 138 153 190C146 254 122 320 82 392C76 404 84 414 97 411L148 401C166 397 180 393 196 397C242 412 304 398 332 352C358 308 352 256 338 222C332 206 332 190 330 170Z"/>
+  <circle cx="278" cy="154" r="25" fill="#A78BFA"/>
+  <circle cx="282" cy="154" r="13.5" fill="#120F2E"/>
+  <circle cx="288" cy="148" r="5" fill="#fff"/>
+  <g stroke-linejoin="round" stroke-width="4" transform="rotate(8 396 206)">
+    <polygon fill="#7CC8F8" stroke="#7CC8F8" points="396.0,164.0 432.4,185.0 396.0,206.0 359.6,185.0"/>
+    <polygon fill="#3E9BE0" stroke="#3E9BE0" points="359.6,185.0 396.0,206.0 396.0,248.0 359.6,227.0"/>
+    <polygon fill="#2272B8" stroke="#2272B8" points="432.4,185.0 396.0,206.0 396.0,248.0 432.4,227.0"/>
+  </g>
+  </g></g>
+</svg>

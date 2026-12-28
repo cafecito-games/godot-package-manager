@@ -53,7 +53,7 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   (`addons.lock`), and validation. `AddonSpec.Hash()` hashes every resolvable field; `NeedsResolve`
   compares that hash against the lock's `spec_hash` to detect drift, so **any new `AddonSpec` field
   that affects resolution must be added to `Hash()`**. Both `Manifest.Save` and `Lockfile.Save`
-  write via temp file + rename.
+  write through `internal/atomicfile`.
 - **`internal/source`** — the `Fetcher` interface plus `git`, `archive`, and `github-release`
   implementations, selected by `FetcherForWithLimits(Limits)`. A fetch returns a temp dir, a
   resolved version (commit SHA or tag), and a SHA-256 checksum (empty for git). **The caller owns
@@ -69,6 +69,8 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   `archive` entries. Response bodies are size-capped.
 - **`internal/tui`** — Bubble Tea models for the interactive `add` wizard and AssetLib browser.
 - **`internal/output`** — exit-code taxonomy and the single JSON/text rendering path.
+- **`internal/atomicfile`** — the single temp-file-plus-rename writer behind every `Save` and the
+  packager's archives. It imports only the standard library, so any layer may use it.
 
 ### Cross-cutting conventions
 
@@ -77,6 +79,8 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   `errors.As`, so always wrap rather than returning bare errors from these layers.
 - **Every command supports `--json`.** Build a struct with JSON tags and pass it through
   `output.Render(w, opts.JSON, payload, textFn)`; the text branch must respect `opts.Quiet`.
+  JSON uses `encoding/json/v2`: nil slices render as `[]`, and `omitempty` does not omit `false`
+  or `0` (use `omitzero`).
   Diagnostics go through `verbosef`, never `fmt.Print`.
 - **Global flags live in one `cli.Options`** constructed in `newRootCommand` and passed to every
   subcommand constructor. Commands take `--dir` and go through `loadProject` so discovery,

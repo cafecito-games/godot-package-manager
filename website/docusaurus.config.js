@@ -4,6 +4,7 @@ const {themes: prismThemes} = require('prism-react-renderer');
 const config = {
   title: 'gpm',
   tagline: 'Manifest-driven addon management for Godot projects',
+  favicon: 'img/favicon.svg',
   url: 'https://cafecito-games.github.io',
   baseUrl: '/godot-package-manager/',
   organizationName: 'cafecito-games',
@@ -38,6 +39,7 @@ const config = {
     ],
   ],
   themeConfig: {
+    image: 'img/social-card.png',
     metadata: [
       {
         name: 'description',
@@ -47,6 +49,10 @@ const config = {
     ],
     navbar: {
       title: 'gpm',
+      logo: {
+        alt: 'gpm bowerbird logo',
+        src: 'img/logo.svg',
+      },
       items: [
         {
           type: 'docSidebar',

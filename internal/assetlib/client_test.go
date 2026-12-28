@@ -236,3 +236,30 @@ func TestClientRejectsMalformedContentType(t *testing.T) {
 	require.ErrorAs(t, err, &fetchErr)
 	require.Contains(t, err.Error(), "expected JSON")
 }
+
+func TestClientRejectsDuplicateResponseNames(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"asset_id":"1","download_url":"https://a.example","download_url":"https://b.example"}`))
+	}))
+	defer server.Close()
+
+	detail, err := assetlib.NewClient(server.URL).GetAsset(t.Context(), "1")
+
+	var fetchError *output.FetchError
+	require.ErrorAs(t, err, &fetchError)
+	require.Zero(t, detail)
+}
+
+func TestClientToleratesInvalidUTF8InProse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{\"asset_id\":\"1\",\"title\":\"caf\xe9\"}"))
+	}))
+	defer server.Close()
+
+	detail, err := assetlib.NewClient(server.URL).GetAsset(t.Context(), "1")
+
+	require.NoError(t, err)
+	require.Equal(t, "caf\uFFFD", detail.Title)
+}

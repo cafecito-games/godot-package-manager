@@ -2,12 +2,14 @@ package manifest
 
 import (
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/cafecito-games/godot-package-manager/internal/atomicfile"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 )
 
@@ -100,29 +102,11 @@ func rejectUnknownProjectKeys(path string, metaData toml.MetaData) error {
 // freezing the resolved list into a per-addon override.
 func (m *Manifest) Save(path string) error {
 	encoded := m.forSave()
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".addons-*.tmp")
+	err := atomicfile.Write(path, ".addons-*.tmp", func(writer io.Writer) error {
+		return toml.NewEncoder(writer).Encode(encoded)
+	})
 	if err != nil {
-		return fmt.Errorf("creating temp manifest: %w", err)
-	}
-	tmpName := tmp.Name()
-
-	if err := toml.NewEncoder(tmp).Encode(encoded); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("encoding manifest %s: %w", path, err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("syncing manifest %s: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("closing manifest %s: %w", path, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("installing manifest %s: %w", path, err)
+		return fmt.Errorf("saving manifest %s: %w", path, err)
 	}
 	return nil
 }
@@ -157,8 +141,7 @@ func (m *Manifest) forSave() *manifestForSave {
 	for name, addon := range m.Addons {
 		var platforms *[]string
 		if !addon.platformsInherited && addon.Platforms != nil {
-			declared := slices.Clone(addon.Platforms)
-			platforms = &declared
+			platforms = new(slices.Clone(addon.Platforms))
 		}
 		addons[name] = addonSpecForSave{
 			Source: addon.Source, URL: addon.URL, Repo: addon.Repo,

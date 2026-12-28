@@ -1,5 +1,6 @@
 import Heading from '@theme/Heading';
 import Link from '@docusaurus/Link';
+import useBaseUrl from '@docusaurus/useBaseUrl';
 import Layout from '@theme/Layout';
 import styles from './index.module.css';
 
@@ -54,6 +55,13 @@ export default function Home() {
             </div>
 
             <div className={styles.heroBody}>
+              <img
+                className={styles.logo}
+                src={useBaseUrl('/img/logo.svg')}
+                alt="A bowerbird bringing a blue package to its bower"
+                width="132"
+                height="132"
+              />
               <Heading as="h1" className={styles.title}>
                 <span className={styles.titleLine}>
                   <span className={styles.titleBracket}>[</span>

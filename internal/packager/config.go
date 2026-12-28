@@ -205,7 +205,7 @@ func validateExtraPattern(pattern string) error {
 	if err := validateRepositoryRelativePath(strings.ReplaceAll(pattern, "**", "_")); err != nil {
 		return err
 	}
-	for _, segment := range strings.Split(pattern, "/") {
+	for segment := range strings.SplitSeq(pattern, "/") {
 		if segment == "**" {
 			continue
 		}
@@ -226,7 +226,7 @@ func validateRepositoryRelativePath(value string) error {
 	if strings.HasPrefix(value, "/") || strings.Contains(value, ":") {
 		return fmt.Errorf("path %q must be relative to the repository root", value)
 	}
-	for _, component := range strings.Split(value, "/") {
+	for component := range strings.SplitSeq(value, "/") {
 		switch component {
 		case "":
 			return fmt.Errorf("path %q has an empty component", value)

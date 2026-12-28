@@ -2,7 +2,8 @@ package assetlib
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"mime"
@@ -138,43 +139,11 @@ func (c *Client) LatestStableGodotVersion(ctx context.Context, releasesURL strin
 	if releasesURL == "" {
 		releasesURL = DefaultGodotReleasesURL
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releasesURL, nil)
+	releases, err := c.get[[]godotRelease](
+		ctx, "fetching latest Godot stable version", releasesURL, "application/vnd.github+json",
+	)
 	if err != nil {
-		return "", &output.FetchError{Err: err}
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", userAgent)
-	client := c.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: defaultTimeout}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", &output.FetchError{Err: fmt.Errorf("fetching latest Godot stable version: %w", err)}
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", &output.FetchError{Err: fmt.Errorf("fetching latest Godot stable version: HTTP %d", resp.StatusCode)}
-	}
-	if err := requireJSONContentType(releasesURL, resp.Header.Get("Content-Type")); err != nil {
 		return "", err
-	}
-	maxBytes := c.MaxBytes
-	if maxBytes <= 0 {
-		maxBytes = defaultMaxBytes
-	}
-	// Read one byte past the limit so oversized responses can be detected
-	// without reading the rest of the body into memory.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
-	if err != nil {
-		return "", &output.FetchError{Err: err}
-	}
-	if int64(len(body)) > maxBytes {
-		return "", &output.FetchError{Err: fmt.Errorf("latest Godot stable version response exceeds maximum size of %d bytes", maxBytes)}
-	}
-	var releases []godotRelease
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return "", &output.FetchError{Err: fmt.Errorf("decoding Godot releases response: %w", err)}
 	}
 	for _, release := range releases {
 		if release.Draft || release.Prerelease {
@@ -215,11 +184,7 @@ func (c *Client) Configure(ctx context.Context, assetType string) (Configuration
 	if assetType != "" {
 		values.Set("type", assetType)
 	}
-	var out Configuration
-	if err := c.getJSON(ctx, []string{"configure"}, values, &out); err != nil {
-		return Configuration{}, err
-	}
-	return out, nil
+	return c.getAssetLib[Configuration](ctx, []string{"configure"}, values)
 }
 
 // Search lists Asset Library assets.
@@ -247,47 +212,50 @@ func (c *Client) Search(ctx context.Context, opts SearchOptions) (SearchResponse
 	if opts.Page > 0 {
 		values.Set("page", strconv.Itoa(opts.Page))
 	}
-	var out SearchResponse
-	if err := c.getJSON(ctx, []string{"asset"}, values, &out); err != nil {
-		return SearchResponse{}, err
-	}
-	return out, nil
+	return c.getAssetLib[SearchResponse](ctx, []string{"asset"}, values)
 }
 
 // GetAsset fetches one Asset Library asset by id.
 func (c *Client) GetAsset(ctx context.Context, id string) (AssetDetail, error) {
-	var out AssetDetail
-	if err := c.getJSON(ctx, []string{"asset", id}, nil, &out); err != nil {
-		return AssetDetail{}, err
-	}
-	return out, nil
+	return c.getAssetLib[AssetDetail](ctx, []string{"asset", id}, nil)
 }
 
-func (c *Client) getJSON(ctx context.Context, parts []string, values url.Values, target any) error {
+// getAssetLib fetches one Asset Library endpoint and decodes its response.
+func (c *Client) getAssetLib[Response any](ctx context.Context, parts []string, values url.Values) (Response, error) {
 	rawURL, err := c.url(parts, values)
 	if err != nil {
-		return err
+		var zero Response
+		return zero, err
 	}
+	return c.get[Response](ctx, "assetlib request "+rawURL, rawURL, "application/json")
+}
+
+// get fetches rawURL and decodes its JSON body as a Response, applying the
+// client's timeout and size cap. operation names the request in every error.
+// The zero Response accompanies an error, so a partially decoded one is never
+// reachable.
+func (c *Client) get[Response any](ctx context.Context, operation, rawURL, accept string) (Response, error) {
+	var zero Response
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return zero, &output.FetchError{Err: err}
+	}
+	req.Header.Set("Accept", accept)
+	req.Header.Set("User-Agent", userAgent)
 	client := c.HTTPClient
 	if client == nil {
 		client = &http.Client{Timeout: defaultTimeout}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return &output.FetchError{Err: err}
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", userAgent)
 	resp, err := client.Do(req)
 	if err != nil {
-		return &output.FetchError{Err: fmt.Errorf("assetlib request %s: %w", rawURL, err)}
+		return zero, &output.FetchError{Err: fmt.Errorf("%s: %w", operation, err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return &output.FetchError{Err: fmt.Errorf("assetlib request %s: HTTP %d", rawURL, resp.StatusCode)}
+		return zero, &output.FetchError{Err: fmt.Errorf("%s: HTTP %d", operation, resp.StatusCode)}
 	}
-	if err := requireJSONContentType(rawURL, resp.Header.Get("Content-Type")); err != nil {
-		return err
+	if err := requireJSONContentType(operation, resp.Header.Get("Content-Type")); err != nil {
+		return zero, err
 	}
 	maxBytes := c.MaxBytes
 	if maxBytes <= 0 {
@@ -297,24 +265,28 @@ func (c *Client) getJSON(ctx context.Context, parts []string, values url.Values,
 	// without reading the rest of the body into memory.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
-		return &output.FetchError{Err: err}
+		return zero, &output.FetchError{Err: fmt.Errorf("%s: reading response: %w", operation, err)}
 	}
 	if int64(len(body)) > maxBytes {
-		return &output.FetchError{Err: fmt.Errorf("assetlib response exceeds maximum size of %d bytes", maxBytes)}
+		return zero, &output.FetchError{Err: fmt.Errorf("%s: response exceeds maximum size of %d bytes", operation, maxBytes)}
 	}
-	if err := json.Unmarshal(body, target); err != nil {
-		return &output.FetchError{Err: fmt.Errorf("decoding assetlib response: %w", err)}
+	var response Response
+	// Titles and descriptions are third-party prose, so a stray invalid byte in
+	// one is replaced rather than failing the whole response. Duplicate names
+	// stay an error, because which of the two values wins is ambiguous.
+	if err := json.Unmarshal(body, &response, jsontext.AllowInvalidUTF8(true)); err != nil {
+		return zero, &output.FetchError{Err: fmt.Errorf("%s: decoding response: %w", operation, err)}
 	}
-	return nil
+	return response, nil
 }
 
-func requireJSONContentType(rawURL, contentType string) error {
+func requireJSONContentType(operation, contentType string) error {
 	mediaType, _, err := mime.ParseMediaType(contentType)
 	if err != nil || mediaType != "application/json" {
 		if contentType == "" {
 			contentType = "missing content type"
 		}
-		return &output.FetchError{Err: fmt.Errorf("assetlib request %s: expected JSON response, got %s", rawURL, contentType)}
+		return &output.FetchError{Err: fmt.Errorf("%s: expected JSON response, got %s", operation, contentType)}
 	}
 	return nil
 }

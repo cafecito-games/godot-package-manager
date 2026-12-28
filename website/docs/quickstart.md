@@ -16,7 +16,7 @@ On macOS:
 brew install --cask cafecito-games/tap/gpm
 ```
 
-Anywhere Go 1.26.2+ is available:
+Anywhere Go 1.27+ is available:
 
 ```bash
 go install github.com/cafecito-games/godot-package-manager/cmd/gpm@latest

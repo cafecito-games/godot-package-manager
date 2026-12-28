@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
-	"path/filepath"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/cafecito-games/godot-package-manager/internal/atomicfile"
+	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/symlink"
 )
 
@@ -84,50 +86,36 @@ type archiveFile struct {
 //  3. Every entry's Modified set to zipEpoch, and no other timestamp field set.
 //  4. Permissions normalized to one of two modes.
 //  5. The archive/zip default Deflate compressor, with no compressor registered,
-//     so the output never depends on a compression level taken from a flag, an
-//     environment variable, or a Go version's non-default settings.
+//     so the output never depends on a compression level taken from a flag or an
+//     environment variable.
+//
+// The guarantee holds for one gpm build. compress/flate does not promise stable
+// output across Go releases, and Go 1.27 did change it, so a gpm built with a
+// different Go version may compress the same tree to different bytes.
 //
 // The write is atomic: the archive is built in a temp file beside path and
 // renamed over it, so a failed run leaves no partial archive that a later upload
 // could publish.
 func writeArchive(path string, files []archiveFile) error {
-	sorted := append([]archiveFile(nil), files...)
-	sort.Slice(sorted, func(left, right int) bool { return sorted[left].archivePath < sorted[right].archivePath })
-
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".gpm-archive-*.tmp")
-	if err != nil {
-		return installErrorf("creating temp archive for %s: %s", path, err)
-	}
-	temporaryName := temporary.Name()
-	discard := func() {
-		_ = temporary.Close()
-		_ = os.Remove(temporaryName)
-	}
-
-	writer := zip.NewWriter(temporary)
-	for _, file := range sorted {
-		if err := writeArchiveEntry(writer, file); err != nil {
-			discard()
-			return err
+	sorted := slices.SortedFunc(slices.Values(files), func(left, right archiveFile) int {
+		return strings.Compare(left.archivePath, right.archivePath)
+	})
+	err := atomicfile.Write(path, ".gpm-archive-*.tmp", func(destination io.Writer) error {
+		writer := zip.NewWriter(destination)
+		for _, file := range sorted {
+			if err := writeArchiveEntry(writer, file); err != nil {
+				return err
+			}
 		}
+		return writer.Close()
+	})
+	// An entry failure already carries the exit code of its own cause, such as a
+	// source file that became a symlink; only what is left is a plain write
+	// failure.
+	if err != nil && output.CodeFor(err) == output.ExitGeneric {
+		return installErrorf("writing archive %s: %s", path, err)
 	}
-	if err := writer.Close(); err != nil {
-		discard()
-		return installErrorf("finishing archive %s: %s", path, err)
-	}
-	if err := temporary.Sync(); err != nil {
-		discard()
-		return installErrorf("syncing archive %s: %s", path, err)
-	}
-	if err := temporary.Close(); err != nil {
-		_ = os.Remove(temporaryName)
-		return installErrorf("closing archive %s: %s", path, err)
-	}
-	if err := os.Rename(temporaryName, path); err != nil {
-		_ = os.Remove(temporaryName)
-		return installErrorf("installing archive %s: %s", path, err)
-	}
-	return nil
+	return err
 }
 
 // writeArchiveEntry writes one file's or symlink's entry with the normalized header.

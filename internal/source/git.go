@@ -138,8 +138,7 @@ func gitOutput(ctx context.Context, directory string, args ...string) (string, e
 	cmd := gitCommand(ctx, directory, args...)
 	stdout, err := cmd.Output()
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			return "", &output.FetchError{Err: fmt.Errorf("git %s: %w: %s",
 				strings.Join(args, " "), err, strings.TrimSpace(string(exitErr.Stderr)))}
 		}
