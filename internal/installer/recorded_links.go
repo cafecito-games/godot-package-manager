@@ -23,21 +23,39 @@ import (
 // to case instead would confuse separate files on other filesystems.
 type recordedLinks struct {
 	disk    *diskSpelling
-	entries []symlink.Entry // sorted by path
+	entries []recordedLink // sorted by path
+}
+
+// recordedLink is one symlink that a fetch reported.
+type recordedLink struct {
+	symlink.Entry
+
+	// hasPlaceholder is whether the file at the link's path only holds the link's
+	// target. Any other file there is part of the addon and collides with the link.
+	hasPlaceholder bool
 }
 
 func newRecordedLinks(fetched source.FetchResult) (recordedLinks, error) {
 	links := recordedLinks{disk: &diskSpelling{root: fetched.Dir, listings: map[string]map[string]string{}}}
-	for _, reported := range []map[string]string{fetched.PlaceholderSymlinks, fetched.UncreatedSymlinks} {
-		for linkPath, target := range reported {
+	for _, reported := range []struct {
+		links          map[string]string
+		hasPlaceholder bool
+	}{
+		{fetched.PlaceholderSymlinks, true},
+		{fetched.UncreatedSymlinks, false},
+	} {
+		for linkPath, target := range reported.links {
 			spelled, err := links.disk.spellPath(linkPath)
 			if err != nil {
 				return recordedLinks{}, err
 			}
-			links.entries = append(links.entries, symlink.Entry{Path: spelled, Target: target})
+			links.entries = append(links.entries, recordedLink{
+				Entry:          symlink.Entry{Path: spelled, Target: target},
+				hasPlaceholder: reported.hasPlaceholder,
+			})
 		}
 	}
-	slices.SortFunc(links.entries, func(left, right symlink.Entry) int {
+	slices.SortFunc(links.entries, func(left, right recordedLink) int {
 		return strings.Compare(left.Path+"\x00"+left.Target, right.Path+"\x00"+right.Target)
 	})
 	return links, nil
@@ -45,7 +63,7 @@ func newRecordedLinks(fetched source.FetchResult) (recordedLinks, error) {
 
 // contains reports whether relativePath, spelled as on disk, is a link.
 func (l recordedLinks) contains(relativePath string) bool {
-	_, found := slices.BinarySearchFunc(l.entries, relativePath, func(entry symlink.Entry, wanted string) int {
+	_, found := slices.BinarySearchFunc(l.entries, relativePath, func(entry recordedLink, wanted string) int {
 		return strings.Compare(entry.Path, wanted)
 	})
 	return found
@@ -82,14 +100,15 @@ func (l recordedLinks) lookUp(directory, name string) (spelled string, isLink bo
 
 // beneath returns the links inside directory with paths relative to it.
 // directory is relative to the root and spelled as on disk.
-func (l recordedLinks) beneath(directory string) []symlink.Entry {
+func (l recordedLinks) beneath(directory string) []recordedLink {
 	if directory == "." {
 		return l.entries
 	}
-	var links []symlink.Entry
+	var links []recordedLink
 	for _, link := range l.entries {
 		if remainder, inside := strings.CutPrefix(link.Path, directory+"/"); inside {
-			links = append(links, symlink.Entry{Path: remainder, Target: link.Target})
+			link.Path = remainder
+			links = append(links, link)
 		}
 	}
 	return links

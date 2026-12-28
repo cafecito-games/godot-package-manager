@@ -344,14 +344,16 @@ func spellWithoutSymlinks(cleanRoot, cleanTarget, rawSourcePath string, links re
 // symlinks whose targets stay within destination and rejecting symlinks whose
 // targets are absolute or escape destination. links, relative to source and
 // spelled as on disk, are treated as though they were symlinks on disk.
-func copyTree(source, destination string, excludeDirs []string, links []symlink.Entry, budget symlink.Budget) (symlink.Fallback, error) {
+func copyTree(source, destination string, excludeDirs []string, links []recordedLink, budget symlink.Budget) (symlink.Fallback, error) {
 	excludeSet := make(map[string]struct{}, len(excludeDirs))
 	for _, excludeDir := range excludeDirs {
 		excludeSet[cleanExcludeDir(excludeDir)] = struct{}{}
 	}
-	linkPaths := make(map[string]struct{}, len(links))
+	placeholders := map[string]struct{}{}
 	for _, link := range links {
-		linkPaths[link.Path] = struct{}{}
+		if link.hasPlaceholder {
+			placeholders[link.Path] = struct{}{}
+		}
 	}
 	skippedDirectories := map[string]struct{}{}
 	symlinks := symlink.NewTree()
@@ -392,7 +394,7 @@ func copyTree(source, destination string, excludeDirs []string, links []symlink.
 			}
 			return nil
 		}
-		if _, isLink := linkPaths[relativeSlash]; isLink && entry.Type().IsRegular() {
+		if _, isPlaceholder := placeholders[relativeSlash]; isPlaceholder && entry.Type().IsRegular() {
 			// The file only holds the link's target; the link is added below.
 			return nil
 		}

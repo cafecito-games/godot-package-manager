@@ -55,6 +55,20 @@ func TestInstallRejectsAPlaceholderBesideAFileOfAnotherCase(t *testing.T) {
 	require.EqualError(t, linkErr, placeholderErr.Error())
 }
 
+// A filesystem can open an existing file under a name that the archive used for a
+// link, as Windows does for "plugin.cfg." and "plugin.cfg".
+func TestInstallKeepsAFileAtThePathOfALinkThatWasNotCreated(t *testing.T) {
+	fetched := t.TempDir()
+	writeTree(t, fetched, map[string]string{"plugin.cfg": "[plugin]", "other.cfg": "other"})
+
+	_, _, err := installWithoutLinks(t, source.FetchResult{
+		Dir: fetched, UncreatedSymlinks: map[string]string{"plugin.cfg": "other.cfg"},
+	}, manifest.AddonSpec{})
+
+	requireInstallError(t, err)
+	require.ErrorContains(t, err, "collides")
+}
+
 func TestInstallRejectsLinksThatDifferOnlyInCase(t *testing.T) {
 	_, _, err := installWithoutLinks(t, source.FetchResult{
 		Dir: t.TempDir(), UncreatedSymlinks: map[string]string{"link": "a", "LINK": "b"},
