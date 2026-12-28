@@ -34,21 +34,48 @@ func portablePathWarnings(paths []string) []string {
 		}
 	}
 
+	for _, matching := range pathsDifferingByCase(paths) {
+		warnings = append(warnings, fmt.Sprintf(
+			"%s differ only in letter case, so gpm refuses, on every host, to install slices that together contain more than one of them",
+			describePaths(matching),
+		))
+	}
+	return warnings
+}
+
+// requireDistinctCorePaths refuses core files whose paths differ only in letter
+// case. Every consumer installs core, so nobody could install the release.
+func requireDistinctCorePaths(paths []string) error {
+	collisions := pathsDifferingByCase(paths)
+	if len(collisions) == 0 {
+		return nil
+	}
+	descriptions := make([]string, 0, len(collisions))
+	for _, matching := range collisions {
+		descriptions = append(descriptions, describePaths(matching))
+	}
+	return manifestErrorf(
+		"the core slice holds files whose paths differ only in letter case: %s; every project installs core, and gpm refuses to install such files together, so rename them",
+		strings.Join(descriptions, "; "),
+	)
+}
+
+// pathsDifferingByCase groups the paths that differ only in letter case, in the
+// order given. A path that matches no other is left out.
+func pathsDifferingByCase(paths []string) [][]string {
 	pathsByFoldedPath := map[string][]string{}
 	for _, filePath := range paths {
 		folded := foldCase(filePath)
 		pathsByFoldedPath[folded] = append(pathsByFoldedPath[folded], filePath)
 	}
+	var groups [][]string
 	for _, filePath := range paths {
 		matching := pathsByFoldedPath[foldCase(filePath)]
 		if len(matching) > 1 && matching[0] == filePath {
-			warnings = append(warnings, fmt.Sprintf(
-				"%s differ only in letter case, so gpm refuses, on every host, to install slices that together contain more than one of them",
-				describePaths(matching),
-			))
+			groups = append(groups, matching)
 		}
 	}
-	return warnings
+	return groups
 }
 
 // foldCase maps paths that differ only in letter case to one string, by the same
