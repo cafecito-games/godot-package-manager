@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -551,8 +552,18 @@ func relativeExtractedPath(dir, dest string) (string, error) {
 }
 
 // safeJoin joins base and name, returning an error if the result would escape
-// base (zip-slip path traversal guard).
+// base (zip-slip path traversal guard). On Windows it also refuses names that
+// would open a device or an alternate data stream instead of a file.
 func safeJoin(base, name string) (string, error) {
+	return safeJoinOn(runtime.GOOS, base, name)
+}
+
+func safeJoinOn(operatingSystem, base, name string) (string, error) {
+	// Elsewhere such names are ordinary files, so refusing them would break
+	// addons that install correctly today.
+	if operatingSystem == "windows" && !filepath.IsLocal(name) {
+		return "", &output.InstallError{Err: fmt.Errorf("archive entry %q is not a path Windows can extract safely", name)}
+	}
 	dest := filepath.Join(base, name)
 	if !strings.HasPrefix(dest, filepath.Clean(base)+string(os.PathSeparator)) && dest != filepath.Clean(base) {
 		return "", &output.InstallError{Err: fmt.Errorf("archive entry escapes target dir: %s", name)}
