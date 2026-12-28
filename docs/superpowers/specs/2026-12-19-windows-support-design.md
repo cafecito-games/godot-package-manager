@@ -1,7 +1,8 @@
 # Windows Support
 
 Date: 2026-12-19
-Status: draft, awaiting review
+Revised: 2026-12-28
+Status: approved
 
 ## Problem
 
@@ -26,12 +27,13 @@ diagnose, or get an addon that differs from what a macOS or Linux machine instal
 - **Code signing.** The binaries are unsigned, so SmartScreen may warn. The docs say so.
 - **arm64 test runs.** CI builds arm64 but runs tests on amd64 only.
 - **32-bit Windows.**
+- **A command that previews an install.** Useful on every host, so it is a separate feature.
 
 ## Evidence so far
 
 Building for both architectures and `go vet` (which type-checks the tests) pass with
-`GOOS=windows` on `origin/main` at `2f55813`. Nothing has been run on Windows. The runtime
-behavior below comes from reading this repository and the Go 1.26.2 standard library, so the
+`GOOS=windows` on `main` at `fa3c834`, which uses Go 1.27. Nothing has been run on Windows. The
+runtime behavior below comes from reading this repository and the Go standard library, so the
 Windows CI job lands first and its results take precedence over this document.
 
 ## Design
@@ -95,9 +97,13 @@ an error that reads:
 > could not replace addons/example: a file in it may be in use. Close the Godot editor and try
 > again.
 
-On other hosts they call the `os` functions directly. The installer swap, backup recovery,
-`gpm remove`, and the temp-file renames for the manifest, lock, state, index, and archives all use
-them.
+On other hosts they call the `os` functions directly. The package imports only the standard
+library, so any layer may use it. The callers are the installer swap, backup recovery, `gpm remove`,
+and `internal/atomicfile`, which already performs the rename for the manifest, lock, state, index,
+and archives. Those save paths need no changes of their own.
+
+The message above is for addon folders. When `atomicfile` gives up, its error names the file it
+could not replace and says that another program may have it open.
 
 - If the first rename fails, the installed addon is untouched, as today.
 - If the new addon is in place but its `.gpm-backup` cannot be deleted, the install succeeds with a
@@ -120,6 +126,11 @@ it additionally rejects:
 These apply everywhere because `addons.toml` is shared: a name that works only on Linux would break
 a teammate on Windows. This is a compatibility break for any project already using such a name; the
 error names the offending value.
+
+`Manifest.Validate` also rejects two addons whose install names (`install_as`, or the addon name
+without it) are the same when case is ignored, such as `Foo` and `foo`. They share one folder on
+Windows and on default macOS volumes, so the second install would replace the first. The error names
+both addons. Exact duplicates are rejected by the same check.
 
 Archive entries are checked only on Windows, because an unusual filename inside a third-party addon
 is harmless elsewhere. `safeJoin` rejects entries that fail `filepath.IsLocal`, which covers
@@ -209,25 +220,30 @@ tests force it on every host.
   `core.symlinks=false` installs the link targets' content.
 - **Files in use:** injected failures cover retry, rollback, and leftover backups. A Windows-only
   test holds a real file open during an install and checks that the old addon survives.
-- **Names:** table tests for each rejected form, run on every host.
+- **Names:** table tests for each rejected form, and for install names that collide exactly or by
+  case, run on every host.
 - **Packaging:** each row of the `executable` table; a listed file produces the same archive bytes
   whether or not its disk bit is set; unmatched pattern; placeholder symlink rejected.
 - **Existing tests:** those using `chmod` to force failures skip on Windows. The one running
-  `grep` is rewritten in Go. Symlink tests go through a helper that skips when links are
+  `grep` is rewritten in Go. Tests that write a local repository path into TOML use forward slashes,
+  because a backslash starts an escape sequence there. Symlink tests go through a helper that skips when links are
   unavailable locally but fails in CI, so coverage cannot disappear unnoticed.
 
-Before the first release, someone should check on a real Windows machine, without Developer Mode:
-install from each source type, update with the Godot editor open, run the interactive `add` screens,
-and run `gpm package`.
+Before the first Windows release, someone should check on a real Windows machine, without Developer
+Mode: install from each source type, update with the Godot editor open, and run the interactive
+`add` screens. `gpm package` gets the same check before the third pull request is released.
 
-## Order of work
+## Delivery
 
-1. `.gitattributes`, the Windows CI job, and test fixes. This shows what actually fails.
-2. `internal/gitcommand`, checkout settings, and name and path validation.
-3. `internal/filesystem` and the files-in-use handling.
-4. Warnings, then the symlink copy fallback and Git placeholders.
-5. Packaging: `executable` and the broken-symlink check.
-6. GoReleaser and documentation. Releasing comes last, so no binary ships before the fixes.
+Three pull requests, each planned separately. What the first one finds may change the other two.
+
+1. **Windows CI.** `.gitattributes`, the Windows CI job, and test fixes. A small product fix needed
+   to make an existing test pass belongs here; anything larger moves to the second pull request, and
+   its test is skipped on Windows with a reason until then.
+2. **Consuming addons.** Sections 1 to 4, 6 and 7, then GoReleaser and the documentation. The
+   release configuration is the last change, so no binary ships before the fixes. The docs warn
+   against running `gpm package` on Windows.
+3. **Packaging addons.** Section 5 and its documentation, which removes that warning.
 
 ## Alternatives considered
 
