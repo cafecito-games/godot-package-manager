@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
 )
 
@@ -882,6 +883,9 @@ func validateAssetNameComponent(label, value string) error {
 	}
 	if strings.Contains(value, ":") {
 		return fmt.Errorf("%s %q must not contain a colon; an archive name is a bare asset name", label, value)
+	}
+	if index := strings.IndexAny(value, manifest.WindowsForbiddenCharacters); index >= 0 {
+		return fmt.Errorf("%s %q must not contain %q, which Windows does not allow in a file name", label, value, rune(value[index]))
 	}
 	if strings.ContainsFunc(value, unicode.IsSpace) {
 		return fmt.Errorf("%s %q must not contain whitespace", label, value)
