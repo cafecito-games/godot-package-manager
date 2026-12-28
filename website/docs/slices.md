@@ -487,13 +487,17 @@ On every host, `gpm package` prints a warning when:
   refuses to install them together on every host, because Windows and most macOS
   volumes would keep only one.
 
-The archives are still written, but rename the files before you publish them:
+If both of those paths are in `core`, `gpm package` stops with an error instead
+and writes nothing, because every project installs `core`.
+
+After a warning the archives are still written, but rename the files before you
+publish them:
 
 - An addon with a name that Windows cannot use fails to install there if the
   file is in one of the installed slices.
 - An addon with two paths that differ only in letter case fails to install
-  wherever both are needed. If both are in `core`, that is every install. If they
-  are in different slices, only projects that install both slices are affected.
+  wherever both are needed. If they are in different slices, only projects that
+  install both slices are affected.
 
 ### What Partitioning Does To A .gdextension
 

@@ -217,9 +217,10 @@ addon folder are not checked.
 **Paths that cannot be installed.** On every host, packaging warns when a packaged file or folder
 has a name Windows cannot use, by the rules in section 4, and when two packaged paths differ only by
 case. The sliced fetcher already refuses such a pair on every host when the installed slices contain
-both, so a pair in `core` makes the addon impossible to install. These are warnings, not errors,
-because some consumers may be unaffected: those not on Windows, and those who install only one of
-the colliding slices.
+both. These are warnings, not errors, because some consumers may be unaffected: those not on
+Windows, and those who install only one of the colliding slices. The exception is a pair that is
+entirely in `core`. Every project installs `core`, so nobody could install the addon, and packaging
+stops with a manifest error (exit 3) before writing anything.
 
 **Line endings.** The packager archives the bytes on disk. The docs recommend a `.gitattributes`
 file so every machine checks out the same bytes.

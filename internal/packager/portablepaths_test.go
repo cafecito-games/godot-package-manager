@@ -1,10 +1,12 @@
 package packager
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
@@ -46,6 +48,26 @@ func TestPortablePathWarnings(t *testing.T) {
 			require.Equal(t, testCase.want, portablePathWarnings(testCase.paths))
 		})
 	}
+}
+
+func TestRequireDistinctCorePaths(t *testing.T) {
+	require.NoError(t, requireDistinctCorePaths([]string{"Icons/a.svg", "icons/b.svg", "plugin.gd"}))
+
+	err := requireDistinctCorePaths([]string{"Icon.svg", "Plugin.gd", "icon.svg", "plugin.gd"})
+	require.Equal(t, output.ExitManifest, output.CodeFor(err))
+	require.ErrorContains(t, err, `"Icon.svg" and "icon.svg"`)
+	require.ErrorContains(t, err, `"Plugin.gd" and "plugin.gd"`)
+}
+
+func TestPackageRefusesCorePathsThatDifferOnlyByCase(t *testing.T) {
+	if testsupport.IgnoresFileNameCase(t, t.TempDir()) {
+		t.Skip("this filesystem cannot hold two names that differ by case")
+	}
+	root := writeRepository(t, "", map[string]string{"Icon.svg": "first", "icon.svg": "second"})
+
+	_, err := Package(Options{Directory: root})
+	require.Equal(t, output.ExitManifest, output.CodeFor(err))
+	require.NoDirExists(t, filepath.Join(root, "dist"))
 }
 
 func TestPackageWarnsAboutPathsWindowsCannotExtract(t *testing.T) {

@@ -94,7 +94,9 @@ func TestPackageFindsPlaceholdersRecordedInADifferentCase(t *testing.T) {
 
 func TestPackageIgnoresAnotherFileWhoseNameDiffersByCase(t *testing.T) {
 	packageAsOnWindows(t, true)
-	root := writeRepository(t, noExecutables, map[string]string{"current": "library"})
+	// The two files are in different slices, because core may not hold both.
+	root := writeRepository(t, noExecutables+"\n[package.slices]\n\"linux.x86_64\" = [\"current\"]",
+		map[string]string{"current": "library"})
 	if testsupport.IgnoresFileNameCase(t, root) {
 		t.Skip("this filesystem cannot hold two names that differ by case")
 	}

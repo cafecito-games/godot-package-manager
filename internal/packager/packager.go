@@ -196,6 +196,9 @@ func Package(options Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := requireDistinctCorePaths(membership[coreID]); err != nil {
+		return nil, err
+	}
 
 	outputDirectory, err := prepareOutputDirectory(repositoryRoot, options.OutputDirectory, tree)
 	if err != nil {
