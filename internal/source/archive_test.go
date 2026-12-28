@@ -457,8 +457,10 @@ func TestArchiveExtractMaterializesContainedSymlinks(t *testing.T) {
 func TestSafeJoinRejectsTraversal(t *testing.T) {
 	base := t.TempDir()
 
-	_, err := safeJoin(base, "../escape")
-	require.Error(t, err)
+	for _, operatingSystem := range []string{"linux", "darwin", "windows"} {
+		_, err := safeJoinOn(operatingSystem, base, "../escape")
+		require.ErrorContains(t, err, "escapes target dir", operatingSystem)
+	}
 
 	dest, err := safeJoin(base, "ok/file.txt")
 	require.NoError(t, err)

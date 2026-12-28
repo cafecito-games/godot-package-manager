@@ -559,14 +559,14 @@ func safeJoin(base, name string) (string, error) {
 }
 
 func safeJoinOn(operatingSystem, base, name string) (string, error) {
+	dest := filepath.Join(base, name)
+	if !strings.HasPrefix(dest, filepath.Clean(base)+string(os.PathSeparator)) && dest != filepath.Clean(base) {
+		return "", &output.InstallError{Err: fmt.Errorf("archive entry escapes target dir: %s", name)}
+	}
 	// Elsewhere such names are ordinary files, so refusing them would break
 	// addons that install correctly today.
 	if operatingSystem == "windows" && !filepath.IsLocal(name) {
 		return "", &output.InstallError{Err: fmt.Errorf("archive entry %q is not a path Windows can extract safely", name)}
-	}
-	dest := filepath.Join(base, name)
-	if !strings.HasPrefix(dest, filepath.Clean(base)+string(os.PathSeparator)) && dest != filepath.Clean(base) {
-		return "", &output.InstallError{Err: fmt.Errorf("archive entry escapes target dir: %s", name)}
 	}
 	return dest, nil
 }
