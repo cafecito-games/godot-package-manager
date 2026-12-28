@@ -65,21 +65,19 @@ func newAddCommand(opts *Options) *cobra.Command {
 			if _, exists := addonManifest.Addons[spec.Name]; exists {
 				return &UsageError{Err: fmt.Errorf("addon %q already exists", spec.Name)}
 			}
-			single := &manifest.Manifest{Addons: map[string]manifest.AddonSpec{spec.Name: spec}}
-			if err := single.Validate(); err != nil {
+			addonManifest.SetAddon(spec)
+			// The whole manifest is validated, not only the new entry, because an
+			// install name can collide with an addon that is already declared.
+			if err := addonManifest.Validate(); err != nil {
 				return err
 			}
-			addonManifest.SetAddon(spec)
 			// Persist the manifest before installing so the success path has no
 			// trailing fallible write. A failed install rolls the entry back.
 			if err := addonManifest.Save(discovered.ManifestPath); err != nil {
 				return err
 			}
 			runner := newAddRunner(discovered.AddonsDir, discovered.LockPath, discovered.StatePath, limitsFor(opts), selectionMode)
-			runner.Diagnosef = func(format string, args ...any) { verbosef(cmd, opts, format, args...) }
-			if testFetcherFor != nil {
-				runner.FetcherFor = testFetcherFor
-			}
+			connectRunner(runner, cmd, opts)
 			results, err := runner.InstallAddons(cmd.Context(), addonManifest, []string{spec.Name}, ModeInstall)
 			if err != nil {
 				delete(addonManifest.Addons, spec.Name)

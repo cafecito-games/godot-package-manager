@@ -41,6 +41,8 @@ type AddonResult struct {
 	Slices []string `json:"slices,omitempty"`
 	// Artifacts is the shared dependency closure materialized for Slices.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// Warnings are problems that did not prevent the installation.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // Runner performs install orchestration. FetcherFor is injectable for testing;
@@ -60,6 +62,10 @@ type Runner struct {
 	// behaves as a default install does.
 	SelectionMode slice.SelectionMode
 
+	// Limits bounds what the installer may write in place of symlinks. The zero
+	// value yields the built-in defaults.
+	Limits source.Limits
+
 	FetcherFor func(manifest.AddonSpec) (source.Fetcher, error)
 
 	// Diagnosef reports a note about the run that is not a failure: a fetcher's
@@ -67,6 +73,11 @@ type Runner struct {
 	// to a verbosef closure, so the Runner writes to no stream of its own and a
 	// nil value discards.
 	Diagnosef func(format string, args ...any)
+
+	// Warn reports a warning about one addon as soon as that addon is done, so
+	// it is not lost when a later addon fails. Every warning also appears in the
+	// addon's AddonResult. A nil value discards.
+	Warn func(addonName, warning string)
 }
 
 // NewRunner builds a Runner wired to the real source layer using the given
@@ -79,6 +90,7 @@ func NewRunner(addonsDir, lockPath, statePath string, limits source.Limits, mode
 		LockPath:      lockPath,
 		StatePath:     statePath,
 		SelectionMode: mode,
+		Limits:        limits,
 		FetcherFor:    source.FetcherForWithLimits(limits, mode),
 	}
 }
@@ -88,6 +100,15 @@ func (r *Runner) diagnosef(format string, args ...any) {
 		return
 	}
 	r.Diagnosef(format, args...)
+}
+
+func (r *Runner) warn(addonName string, warnings []string) {
+	if r.Warn == nil {
+		return
+	}
+	for _, warning := range warnings {
+		r.Warn(addonName, warning)
+	}
 }
 
 // InstallAddons fetches and installs the named addons (all addons when names is
@@ -122,6 +143,14 @@ func (r *Runner) InstallAddons(ctx context.Context, addonManifest *manifest.Mani
 
 		if useLock {
 			if result, satisfied := r.satisfiedOnDisk(spec, lock, state, host); satisfied {
+				// Skipping the installer also skips its cleanup of a backup that an
+				// earlier run could not delete.
+				cleanup, err := installer.DiscardStaleBackup(spec, r.AddonsDir)
+				if err != nil {
+					return nil, err
+				}
+				result.Warnings = cleanup.Warnings
+				r.warn(spec.Name, result.Warnings)
 				results = append(results, result)
 				continue
 			}
@@ -175,11 +204,13 @@ func (r *Runner) InstallAddons(ctx context.Context, addonManifest *manifest.Mani
 			return nil, err
 		}
 
-		err = installer.Install(fetched, spec, r.AddonsDir)
+		installed, err := installer.Install(fetched, spec, r.AddonsDir, r.Limits)
 		_ = os.RemoveAll(fetched.Dir)
 		if err != nil {
 			return nil, err
 		}
+		warnings := slices.Concat(fetched.Warnings, installed.Warnings)
+		r.warn(spec.Name, warnings)
 		installedFiles, installedSymlinks, err := installedTreeManifest(filepath.Join(r.AddonsDir, spec.InstallName()))
 		if err != nil {
 			return nil, &output.InstallError{Err: fmt.Errorf(
@@ -205,6 +236,7 @@ func (r *Runner) InstallAddons(ctx context.Context, addonManifest *manifest.Mani
 			InstallPath:     spec.InstallName(),
 			Slices:          slices.Clone(stateEntry.Slices),
 			Artifacts:       slices.Clone(stateEntry.Artifacts),
+			Warnings:        warnings,
 		})
 	}
 	// On a full run, drop lock and state entries for addons no longer in the

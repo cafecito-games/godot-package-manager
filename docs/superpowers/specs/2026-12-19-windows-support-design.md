@@ -47,25 +47,43 @@ Creating a symlink on Windows needs Developer Mode or a privilege ordinary users
 contain them mainly inside macOS `.framework` bundles.
 
 **Copy fallback.** `symlink.Tree.Materialize` still tries to create links. If Windows refuses
-because the privilege is missing (`ERROR_PRIVILEGE_NOT_HELD`), it copies each link's target to the
-link's path instead. Any other error still fails the install. All existing containment and cycle
-validation runs first and is unchanged.
+because the privilege is missing (`ERROR_PRIVILEGE_NOT_HELD`), it removes any links it already
+created and copies each link's target to the link's path instead. Any other error still fails the
+install. All existing containment and cycle validation runs first and is unchanged.
+
+**Only the installer copies.** An archive is extracted to a temporary directory before the installer
+copies the addon out of it. When extraction may not create links, the fetcher leaves them out and
+returns them in `FetchResult.UncreatedSymlinks`, a map of path to target. Copying during extraction
+would have these problems:
+
+- A link outside the installed folder or under an `exclude` path, such as `demo/project -> ..`, would
+  use up the budget or fail the install.
+- The warnings would name links that are not part of the installed addon.
+- A copy would no longer look like a link to the installer, which rejects links in `source_path` and
+  links that leave the installed folder. An addon could then install on Windows and fail elsewhere.
 
 Rules for copying:
 
 - It uses the same `os.Root` handle as link creation, so a copy cannot read or write outside the
   addon.
-- A link is copied only after every link it traverses, and every link beneath its target directory,
-  has been copied. This is stricter than the current ordering, which covers only traversed links.
+- The path a link leads to is worked out by following every link on the way, so the copy always
+  comes from real content. A `..` after a link therefore means the parent of that link's target.
+- A link is copied only after every link beneath its target directory. Links it only passes through
+  do not affect the order. Requiring them first would reject `A/alias -> ../Current/file` beside
+  `Current -> A`, which has a finite copy.
 - A link whose target contains the link itself, or a cycle between directories that contain links
   to each other, is an install error because it has no finite copy.
-- A link whose target does not exist is skipped with a warning.
-- Copied files and bytes count against the existing entry limit and `--max-extract-size`. Without
+- A link whose target is missing from the installed addon is skipped with a warning.
+- Copied files, directories, and bytes count against the existing entry limit and `--max-extract-size`. Without
   this, nested links could expand a small archive without bound.
 
-`Materialize` therefore takes a budget and returns the links it copied and skipped. The archive
-path passes what remains in its `extractGuard`; the installer passes a budget built from the same
-limits.
+`Materialize` therefore takes a budget and returns the links it copied and skipped. For an archive
+whose links were left out, the fetcher returns what remains in its `extractGuard` as
+`FetchResult.CopyBudget`. Otherwise the installer uses a new budget with the same limits, which only
+the copies count against, because the size of a Git checkout itself has never been limited.
+
+The installer reports at most two warnings for each addon, one for copied and one for skipped links.
+Each gives the number of links and names the first three, since one macOS framework has four or more.
 
 No state schema change is needed. `.gpm-state.toml` is measured from the installed tree, so copies
 are recorded as ordinary files.
@@ -73,9 +91,16 @@ are recorded as ordinary files.
 **Git sources.** Without symlink support, Git for Windows checks out each link as a text file
 holding the target path. After checkout, the git fetcher reads `git ls-files -s -z`, finds entries
 with mode `120000` that are regular files on disk, and returns them in a new
-`FetchResult.PlaceholderSymlinks` map of path to target. The installer treats those paths as
-symlinks in `copyTree` and in the `source_path` symlink check. Links outside the installed subtree
-stay ignored, as today.
+`FetchResult.PlaceholderSymlinks` map of path to target. The target is read from the file, and a file
+over 4096 bytes is a fetch error. The installer treats those paths, and `UncreatedSymlinks`, as
+symlinks in `copyTree` and in the checks on `source_path` and an auto-detected `addons/`. Links outside
+the installed subtree stay ignored, as today.
+
+An archive or a Git index may spell a path differently from the disk where the filesystem ignores
+case. The installer changes each reported path to its spelling on disk, found by file identity, and
+then compares exactly. Ignoring case instead would confuse separate files on a filesystem that
+distinguishes it. If a link and another entry were checked out to one file, the fetch fails, because
+the file may not hold the link's target.
 
 ### 2. Git checkout settings
 
@@ -83,10 +108,12 @@ The git fetcher passes these for every command, overriding user configuration:
 
 - `core.autocrlf=false` and `core.eol=lf`, on all hosts. An addon's own `.gitattributes` still
   applies, so a file marked `eol=crlf` is CRLF everywhere.
+- An empty `core.attributesFile` and `GIT_ATTR_NOSYSTEM=1`, on all hosts. The user's global and the
+  system attributes files can also set line endings.
 - `core.longpaths=true`, on Windows only.
 
-This changes results on macOS or Linux only for users who set `core.autocrlf=true` or a
-non-default `core.eol`.
+This changes results on macOS or Linux only for users who set `core.autocrlf=true`, a non-default
+`core.eol`, or attributes of their own.
 
 ### 3. Files in use
 
@@ -98,7 +125,7 @@ A new `internal/filesystem` package provides `Rename` and `RemoveAll`. On Window
 an error that reads:
 
 > could not replace addons/example: a file in it may be in use. Close the Godot editor and try
-> again.
+> again (*cause*)
 
 On other hosts they call the `os` functions directly. The package imports only the standard
 library, so any layer may use it. The callers are the installer swap, backup recovery, `gpm remove`,
@@ -110,7 +137,11 @@ could not replace and says that another program may have it open.
 
 - If the first rename fails, the installed addon is untouched, as today.
 - If the new addon is in place but its `.gpm-backup` cannot be deleted, the install succeeds with a
-  warning. The next install of that addon retries the cleanup, as it does now.
+  warning. Every later `gpm install` retries the cleanup, even when the addon is up to date and nothing
+  else has to be done for it, and repeats the warning if it fails.
+- If a leftover backup still cannot be deleted when the addon has to be replaced again, the install
+  fails and the installed addon is untouched. The backup path must be free for the swap, and a second
+  backup path would leave no record of which one to restore after a crash.
 - If `gpm remove` fails partway, some files may already be gone. The manifest and lock are not yet
   changed, so running it again after closing the editor finishes the job.
 
@@ -123,6 +154,9 @@ it additionally rejects:
 - a trailing dot or space
 - reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`), in any case
   and with any extension
+- names ending in `.gpm-backup` or beginning with `.gpm-staging-`, in any case. The installer uses
+  these for its own folders beside the addons: an addon named `dlg.gpm-backup` would be deleted as the
+  stale backup of `dlg`.
 
 `source_path` additionally rejects backslashes, a leading `/`, and drive prefixes on every host.
 
@@ -183,7 +217,7 @@ cleanup and hardened command construction move from `internal/source/git.go` int
 `verbosef` output appears only with `--verbose`, which is too quiet for "this archive may be
 wrong". `AddonResult` and `packager.Result` gain an optional `warnings` list:
 
-- Text mode prints each to stderr as `warning: ...`, unless `--quiet` is set.
+- Text mode prints each to stderr as `warning: <addon>: ...`, unless `--quiet` is set.
 - JSON mode includes `"warnings": [...]`, omitted when empty.
 
 It carries the copied and skipped links, leftover backups, and the packaging warnings above.
@@ -219,8 +253,8 @@ tests force it on every host.
 - **Symlinks:** framework layout copied correctly; link inside a linked directory; self-containing
   and mutually containing links rejected; missing target skipped; byte and entry limits enforced;
   other errors not treated as a missing privilege.
-- **Git:** LF content with `core.autocrlf=true` configured; a repository checked out with
-  `core.symlinks=false` installs the link targets' content.
+- **Git:** LF content with `core.autocrlf=true` or a global attributes file configured; a repository
+  checked out with `core.symlinks=false` installs the link targets' content.
 - **Files in use:** injected failures cover retry, rollback, and leftover backups. A Windows-only
   test holds a real file open during an install and checks that the old addon survives.
 - **Names:** table tests for each rejected form, and for install names that collide exactly or by

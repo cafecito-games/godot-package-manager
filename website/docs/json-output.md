@@ -66,6 +66,41 @@ the non-selectable shared dependencies materialized for those slices whenever
 that selected closure is non-empty; `artifacts` is omitted when no selected
 slice needs one.
 
+### Warnings
+
+A result carries a `warnings` array when the addon was installed but something
+about it needs your attention:
+
+```json
+[
+  {
+    "name": "example",
+    "resolved_version": "1.4.0",
+    "install_path": "example",
+    "warnings": [
+      "..."
+    ]
+  }
+]
+```
+
+Warnings report:
+
+- Symbolic links that were [copied or
+  skipped](sources.md#symbolic-links-on-windows) on Windows. There is at most one
+  warning for the copied links and one for the skipped links. Each gives the
+  number of links and names the first three.
+- A `.gpm-backup` folder that could not be [deleted](troubleshooting.md#an-addons-files-are-in-use).
+
+The field is omitted when there are no warnings. Warnings describe the work done
+by that run. An addon that was already in place does not report its copied links
+again, but it does report a `.gpm-backup` folder that still cannot be deleted.
+Warnings never change the exit code. The text is meant for people and may change
+between versions, so do not match on it.
+
+Without `--json`, each warning is printed to stderr as `warning: <addon>: ...`,
+unless `--quiet` is set.
+
 ## List
 
 `gpm --json list` reports manifest entries and local install state:

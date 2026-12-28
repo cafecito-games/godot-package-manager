@@ -287,3 +287,21 @@ func TestAddHostToolFailureRollsBackExplicitPlatformOverride(t *testing.T) {
 	require.NotContains(t, string(contents), "gdtest")
 	require.NotContains(t, string(contents), "platforms = []")
 }
+
+func TestAddRejectsAnInstallNameThatCollidesWithAnExistingAddon(t *testing.T) {
+	directory := t.TempDir()
+	manifestPath := filepath.Join(directory, "addons.toml")
+	original := "[addons]\n[addons.foo]\nsource=\"archive\"\nurl=\"https://example.com/x.zip\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "project.godot"), nil, 0o644))
+	require.NoError(t, os.WriteFile(manifestPath, []byte(original), 0o644))
+
+	cmd := newAddCommand(&Options{})
+	cmd.SetArgs([]string{"--name", "Foo", "--source", "archive", "--url", "https://example.com/y.zip", "--dir", directory})
+	err := cmd.Execute()
+
+	require.Equal(t, output.ExitManifest, output.CodeFor(err))
+	require.ErrorContains(t, err, `"Foo" and "foo"`)
+	content, readErr := os.ReadFile(manifestPath)
+	require.NoError(t, readErr)
+	require.Equal(t, original, string(content), "a refused addon must leave the manifest untouched")
+}

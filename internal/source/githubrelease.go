@@ -114,15 +114,18 @@ func (f *GitHubReleaseFetcher) Fetch(ctx context.Context, spec manifest.AddonSpe
 	if err != nil {
 		return FetchResult{}, &output.FetchError{Err: err}
 	}
-	if err := extractArchive(asset.Name, archivePath, dir, f.maxExtracted); err != nil {
+	guard := newExtractGuard(f.maxExtracted)
+	if err := extractArchive(asset.Name, archivePath, dir, guard); err != nil {
 		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
-	return FetchResult{
+	result := FetchResult{
 		Dir:             dir,
 		ResolvedVersion: spec.Version,
 		Checksum:        checksum,
-	}, nil
+	}
+	guard.reportSymlinks(&result)
+	return result, nil
 }
 
 // selectAsset chooses the asset matching pattern. An empty pattern requires

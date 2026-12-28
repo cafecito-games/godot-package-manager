@@ -293,19 +293,17 @@ func addAndInstallAssetLibSpec(
 	if _, exists := addonManifest.Addons[spec.Name]; exists {
 		return &UsageError{Err: fmt.Errorf("addon %q already exists; pass --name to choose a different manifest key", spec.Name)}
 	}
-	single := &manifest.Manifest{Addons: map[string]manifest.AddonSpec{spec.Name: spec}}
-	if err := single.Validate(); err != nil {
+	addonManifest.SetAddon(spec)
+	// The whole manifest is validated, not only the new entry, because an install
+	// name can collide with an addon that is already declared.
+	if err := addonManifest.Validate(); err != nil {
 		return err
 	}
-	addonManifest.SetAddon(spec)
 	if err := addonManifest.Save(discovered.ManifestPath); err != nil {
 		return err
 	}
 	runner := NewRunner(discovered.AddonsDir, discovered.LockPath, discovered.StatePath, limitsFor(opts), slice.SelectDeclaredPlatforms)
-	runner.Diagnosef = func(format string, args ...any) { verbosef(cmd, opts, format, args...) }
-	if testFetcherFor != nil {
-		runner.FetcherFor = testFetcherFor
-	}
+	connectRunner(runner, cmd, opts)
 	results, err := runner.InstallAddons(cmd.Context(), addonManifest, []string{spec.Name}, ModeInstall)
 	if err != nil {
 		delete(addonManifest.Addons, spec.Name)

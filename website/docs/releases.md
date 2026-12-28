@@ -51,5 +51,9 @@ when you want the published docs version dropdown to include the release.
 
 ## Release Assets
 
-GoReleaser builds `gpm` for macOS and Linux on amd64 and arm64. It also updates
-the Cafecito Games Homebrew tap when `HOMEBREW_TAP_TOKEN` is configured.
+GoReleaser builds `gpm` for macOS, Linux, and Windows on amd64 and arm64. Windows
+builds are packaged as zip files and the others as `.tar.gz`. The Windows
+binaries are not code-signed.
+
+It also updates the Cafecito Games Homebrew tap when `HOMEBREW_TAP_TOKEN` is
+configured. The Homebrew cask covers macOS and Linux only.

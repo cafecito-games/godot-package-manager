@@ -36,6 +36,18 @@ gpm init
 
 Then add addons with `gpm add` or edit `addons.toml` by hand.
 
+## An Addon Name Or Path Is Rejected
+
+`gpm` checks the whole manifest before it does anything, so one name or path that
+breaks the [rules](manifest.md#names-and-paths) stops every command that reads
+`addons.toml`, with exit code 3. This can happen after an upgrade, because earlier
+versions accepted some of these values.
+
+`gpm remove` stops too, so it cannot remove the entry. Edit `addons.toml` by hand:
+rename the addon's table, or change the `install_as` or `source_path` value that
+the error names. Then run `gpm install`. If the installed name changed, delete the
+old folder under `addons/` yourself.
+
 ## Multiple Addon Directories Were Detected
 
 When `source_path` is omitted, `gpm` can auto-detect a single
@@ -287,6 +299,83 @@ Changing the selection mode *is* reconciled, in both directions: widening to
 re-materializes the addon without the others. Only a change inside an addon
 directory that `gpm` still considers complete goes unnoticed.
 
+## An Addon's Files Are In Use
+
+On Windows, an addon folder cannot be replaced or removed while another program
+has one of its files open. The usual cause is the Godot editor, which keeps an
+addon's DLLs open:
+
+```text
+could not replace addons/example: a file in it may be in use. Close the Godot editor and try again (<cause>)
+```
+
+`<cause>` is the error Windows reported. `gpm remove` says `could not remove`
+instead. Windows reports missing permissions in the same way, so check those if
+no program has the files open.
+
+`gpm` retries for up to two seconds before it reports this, because antivirus
+scanners can hold files open briefly. Close the editor and run the command
+again.
+
+- If `gpm install` or `gpm update` fails this way, the addon that was already
+  installed is unchanged. If the error also says that the previous version could
+  not be restored, that version is in the `.gpm-backup` folder it names. The next
+  `gpm install` fetches the addon again and puts that version back before
+  replacing it.
+- If `gpm remove` fails this way, some of the addon's files may already be gone.
+  `addons.toml` and `addons.lock` are not changed yet, so running it again
+  finishes the job.
+- If the new version is in place but the old one could not be deleted, the
+  install succeeds with a warning and leaves an `addons/<name>.gpm-backup`
+  folder. Every later `gpm install` tries to delete it again, even when the addon
+  is up to date, and repeats the warning until it can. You can also delete it
+  yourself after closing the editor.
+- While that folder cannot be deleted, the addon cannot be replaced again. A
+  `gpm update`, or a `gpm install` that has to reinstall the addon, fails with the
+  error above and leaves the installed version unchanged.
+
+A similar error can name `addons.toml`, `addons.lock`, or another file that `gpm`
+writes. Close the program that has that file open, then try again.
+
+## Symbolic Links Were Copied On Windows
+
+A [warning](json-output.md#warnings) says that `gpm` installed copies of symbolic
+links. This is expected when Windows does not allow `gpm` to create them. The
+copies have the same contents as the files they stand in for. Do not export
+macOS or iOS builds from that checkout, because a copied `.framework` no longer
+has its original structure.
+
+To install real symbolic links, turn on Developer Mode in the Windows settings.
+Then delete the addon's folder and install it again:
+
+```powershell
+Remove-Item -Recurse -Force addons\example
+gpm install
+```
+
+An install error saying that a link cannot be copied because its target contains
+the link itself means the link has no finite copy. Turn on Developer Mode, install
+that addon on macOS or Linux, or leave the link out by adding a folder that
+contains it to `exclude`.
+
+An error saying that copying symbolic links would exceed the maximum extracted
+size means the copies are too large. Raise `--max-extract-size`.
+
+## A Path Is Too Long On Windows
+
+Many Windows programs cannot open paths longer than about 260 characters. `gpm`
+turns on Git's long path support for its own Git commands, so fetching an addon
+with deep folders works without changing your Git configuration. Other programs
+may still fail to open the installed files.
+
+Move the project to a shorter path, such as `C:\games\my-game`. If your own
+`git clone` of the project fails with `Filename too long`, turn on long paths for
+Git:
+
+```powershell
+git config --global core.longpaths true
+```
+
 ## Git Is Not Found
 
 Git sources require `git` on `PATH`. Verify:
@@ -295,4 +384,5 @@ Git sources require `git` on `PATH`. Verify:
 git --version
 ```
 
-Install Git with your OS package manager, then retry `gpm install`.
+Install Git with your OS package manager, or [Git for
+Windows](https://git-scm.com/downloads/win), then retry `gpm install`.

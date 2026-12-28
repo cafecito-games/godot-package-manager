@@ -126,7 +126,8 @@ func (f *slicedFetcher) fetch(ctx context.Context, spec manifest.AddonSpec, inde
 	if err != nil {
 		return FetchResult{}, &output.FetchError{Err: err}
 	}
-	if err := f.mergeSlices(ctx, index, selection.Slices, requiredArtifacts, staging); err != nil {
+	guard := newMergeExtractGuard(f.maxExtracted)
+	if err := f.mergeSlices(ctx, index, selection.Slices, requiredArtifacts, staging, guard); err != nil {
 		_ = os.RemoveAll(staging)
 		return FetchResult{}, err
 	}
@@ -135,7 +136,7 @@ func (f *slicedFetcher) fetch(ctx context.Context, spec manifest.AddonSpec, inde
 		return FetchResult{}, err
 	}
 
-	return FetchResult{
+	result := FetchResult{
 		Dir:             staging,
 		ResolvedVersion: spec.Version,
 		// Deliberately empty: a sliced addon has no single archive, and the
@@ -147,7 +148,9 @@ func (f *slicedFetcher) fetch(ctx context.Context, spec manifest.AddonSpec, inde
 		PublishedArtifacts: publishedArtifactResults(index),
 		InstalledArtifacts: slices.Clone(requiredArtifacts),
 		Diagnostics:        diagnostics,
-	}, nil
+	}
+	guard.reportSymlinks(&result)
+	return result, nil
 }
 
 // requireNoArchiveChecksum rejects a manifest `checksum` on an addon that turns
@@ -176,7 +179,7 @@ func requireNoArchiveChecksum(spec manifest.AddonSpec) error {
 
 // mergeSlices downloads, verifies, and extracts each needed slice into staging.
 //
-// One extract guard is built here and threaded through every extraction, so
+// One extract guard is threaded through every extraction, so
 // --max-extract-size bounds the merged tree rather than each archive. One owner
 // map is likewise shared, so a path two slices both ship is reported with both
 // slice IDs instead of resolving last-write-wins; because the check runs against
@@ -188,8 +191,8 @@ func (f *slicedFetcher) mergeSlices(
 	needed []slice.SliceID,
 	artifacts []string,
 	staging string,
+	guard *extractGuard,
 ) error {
-	guard := newMergeExtractGuard(f.maxExtracted)
 	owners := map[string]extractedPath{}
 	allowLegacyFanOut := index.Format == 1
 	for _, id := range needed {

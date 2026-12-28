@@ -75,6 +75,11 @@ Because repair replaces the whole addon directory, any local edits can still be
 lost when a different recorded file is missing; commit or copy work you need
 before using `gpm install` to repair an addon.
 
+On Windows without symbolic link support, `gpm` installs copies in place of
+symbolic links. They are recorded under `files` like any other file, not under
+`symlinks`. Do not export macOS or iOS builds from such a checkout; see
+[Symbolic Links On Windows](sources.md#symbolic-links-on-windows).
+
 State entries written by older gpm versions have no file manifest. The first
 `gpm install` after upgrading re-materializes each such addon once and records
 the manifest; later intact installs use the normal no-fetch fast path.
@@ -119,7 +124,9 @@ install_as = "dialogue_manager"
 ```
 
 Addon names and `install_as` values must be single directory names. Absolute
-paths, path separators, `.` and `..` are rejected.
+paths, path separators, `.` and `..` are rejected. So are names that Windows
+cannot use, and two addons whose installed names are the same when case is
+ignored. The rules are the same on every host; see [Names And Paths](manifest.md#names-and-paths).
 
 `install_as` works for a sliced addon too: the installed `.gdextension`'s entry
 values are re-rooted from the addon's published directory to the one it is

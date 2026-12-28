@@ -460,7 +460,7 @@ func TestSlicedMergeRejectsCollidingPathsInEitherOrder(t *testing.T) {
 	for _, order := range [][]slice.SliceID{forward, reversed} {
 		staging := t.TempDir()
 		fetcher := &slicedFetcher{resolve: releaseSliceResolver(releaseAssetsOf(fixture, server.URL), nil)}
-		err := fetcher.mergeSlices(context.Background(), fixture.index, order, nil, staging)
+		err := fetcher.mergeSlices(context.Background(), fixture.index, order, nil, staging, newMergeExtractGuard(0))
 		require.Error(t, err)
 		var fetchError *output.FetchError
 		require.ErrorAs(t, err, &fetchError)
@@ -781,7 +781,7 @@ func TestSlicedMergeRejectsCaseVariantPathsAcrossSlices(t *testing.T) {
 	messages := make([]string, 0, 2)
 	for _, order := range [][]slice.SliceID{iosFirst, macosFirst} {
 		fetcher := &slicedFetcher{resolve: releaseSliceResolver(releaseAssetsOf(fixture, server.URL), nil)}
-		err := fetcher.mergeSlices(context.Background(), fixture.index, order, nil, t.TempDir())
+		err := fetcher.mergeSlices(context.Background(), fixture.index, order, nil, t.TempDir(), newMergeExtractGuard(0))
 		require.Error(t, err)
 		var fetchError *output.FetchError
 		require.ErrorAs(t, err, &fetchError)
@@ -864,7 +864,7 @@ func TestSlicedFetchRejectsTwoArchitectureSlicesDisagreeingAboutASharedPath(t *t
 		{Platform: "macos", Architecture: "universal"},
 	}
 	fetcher := &slicedFetcher{resolve: releaseSliceResolver(releaseAssetsOf(fixture, server.URL), nil)}
-	err := fetcher.mergeSlices(context.Background(), fixture.index, selected, nil, t.TempDir())
+	err := fetcher.mergeSlices(context.Background(), fixture.index, selected, nil, t.TempDir(), newMergeExtractGuard(0))
 
 	var fetchError *output.FetchError
 	require.ErrorAs(t, err, &fetchError)
@@ -891,7 +891,7 @@ func TestSlicedFetchRejectsUnrelatedSlicesSharingAnIdenticalPath(t *testing.T) {
 		{Platform: "macos", Architecture: "arm64"},
 	}
 	fetcher := &slicedFetcher{resolve: releaseSliceResolver(releaseAssetsOf(fixture, server.URL), nil)}
-	err := fetcher.mergeSlices(context.Background(), fixture.index, selected, nil, t.TempDir())
+	err := fetcher.mergeSlices(context.Background(), fixture.index, selected, nil, t.TempDir(), newMergeExtractGuard(0))
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cannot come from two slices")

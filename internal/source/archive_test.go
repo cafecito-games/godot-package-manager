@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
@@ -456,10 +457,47 @@ func TestArchiveExtractMaterializesContainedSymlinks(t *testing.T) {
 func TestSafeJoinRejectsTraversal(t *testing.T) {
 	base := t.TempDir()
 
-	_, err := safeJoin(base, "../escape")
-	require.Error(t, err)
+	for _, operatingSystem := range []string{"linux", "darwin", "windows"} {
+		_, err := safeJoinOn(operatingSystem, base, "../escape")
+		require.ErrorContains(t, err, "escapes target dir", operatingSystem)
+	}
 
 	dest, err := safeJoin(base, "ok/file.txt")
 	require.NoError(t, err)
 	require.True(t, len(dest) > len(base), "result should be inside base")
+}
+
+func TestSafeJoinRequiresLocalNamesOnlyOnWindows(t *testing.T) {
+	base := t.TempDir()
+
+	// filepath.IsLocal refuses a rooted name on every host, so this shows which
+	// systems consult it without needing Windows' own rules.
+	_, err := safeJoinOn("windows", base, "/plugin.cfg")
+	require.Equal(t, output.ExitInstall, output.CodeFor(err))
+	require.ErrorContains(t, err, "/plugin.cfg")
+
+	for _, operatingSystem := range []string{"linux", "darwin"} {
+		destination, err := safeJoinOn(operatingSystem, base, "/plugin.cfg")
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(base, "plugin.cfg"), destination)
+	}
+
+	for _, name := range []string{"addons/", "./", "./addons/x/plugin.cfg"} {
+		_, err := safeJoinOn("windows", base, name)
+		require.NoError(t, err, name)
+	}
+}
+
+func TestSafeJoinRejectsNamesWindowsReserves(t *testing.T) {
+	base := t.TempDir()
+	for _, name := range []string{"NUL", "addon/con", "addon/COM1", "addon/file.gd:stream", "C:file.gd"} {
+		t.Run(name, func(t *testing.T) {
+			_, err := safeJoin(base, name)
+			if runtime.GOOS == "windows" {
+				require.Equal(t, output.ExitInstall, output.CodeFor(err))
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }

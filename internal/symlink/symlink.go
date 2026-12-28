@@ -2,7 +2,6 @@ package symlink
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -227,8 +226,21 @@ func (t *Tree) SharedSymlinkMatches(relativePath, target string) (bool, bool) {
 // in safe materialization order (referenced symlinks before links that traverse
 // them, ties broken by ascending Path).
 func (t *Tree) Validate() ([]Entry, error) {
+	ordered, _, err := t.resolve()
+	return ordered, err
+}
+
+// Links returns every staged symlink in the order it was added.
+func (t *Tree) Links() []Entry {
+	return slices.Clone(t.links)
+}
+
+// resolve is Validate, and also returns the path each symlink leads to once
+// every symlink on the way is followed, keyed by the link's folded path. The
+// path of the root itself is "".
+func (t *Tree) resolve() ([]Entry, map[string]string, error) {
 	if len(t.links) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	sorted := slices.Clone(t.links)
@@ -239,7 +251,7 @@ func (t *Tree) Validate() ([]Entry, error) {
 	for _, link := range sorted {
 		for _, ancestor := range ancestorPaths(link.Path) {
 			if ancestorLink, exists := t.linksByKey[foldKey(ancestor)]; exists {
-				return nil, &Error{
+				return nil, nil, &Error{
 					Path:   link.Path,
 					Target: link.Target,
 					Reason: fmt.Sprintf("path passes through symlink ancestor %q", ancestorLink.Path),
@@ -251,13 +263,13 @@ func (t *Tree) Validate() ([]Entry, error) {
 	for _, link := range sorted {
 		if existing, exists := t.occupied[foldKey(link.Path)]; exists {
 			if existing.isDirectory {
-				return nil, &Error{
+				return nil, nil, &Error{
 					Path:   link.Path,
 					Target: link.Target,
 					Reason: fmt.Sprintf("path is also used as directory %q", existing.spelling),
 				}
 			}
-			return nil, &Error{
+			return nil, nil, &Error{
 				Path:   link.Path,
 				Target: link.Target,
 				Reason: fmt.Sprintf("path collides with regular file %q", existing.spelling),
@@ -266,45 +278,22 @@ func (t *Tree) Validate() ([]Entry, error) {
 	}
 
 	dependencies := make(map[string][]string, len(sorted))
+	resolved := make(map[string]string, len(sorted))
 	for _, link := range sorted {
-		referenced, err := t.validateChain(link)
+		referenced, destination, err := t.validateChain(link)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		dependencies[foldKey(link.Path)] = referenced
+		resolved[foldKey(link.Path)] = destination
 	}
 
-	return topologicalOrder(sorted, t.linksByKey, dependencies), nil
+	return topologicalOrder(sorted, t.linksByKey, dependencies), resolved, nil
 }
 
-// Materialize validates the tree and creates all staged symlinks inside root
-// using an *os.Root handle so every path operation is kernel-bounded to root.
-func (t *Tree) Materialize(root string) error {
-	ordered, err := t.Validate()
-	if err != nil || len(ordered) == 0 {
-		return err
-	}
-	rootHandle, err := os.OpenRoot(root)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rootHandle.Close() }()
-
-	for _, link := range ordered {
-		parent := path.Dir(link.Path)
-		if parent != "." {
-			if err := rootHandle.MkdirAll(filepath.FromSlash(parent), 0o755); err != nil {
-				return err
-			}
-		}
-		if err := rootHandle.Symlink(filepath.FromSlash(link.Target), filepath.FromSlash(link.Path)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (t *Tree) validateChain(link Entry) ([]string, error) {
+// validateChain follows link to where it leads. It returns the keys of the
+// symlinks it passed through and the path it arrived at.
+func (t *Tree) validateChain(link Entry) (referenced []string, destination string, err error) {
 	startKey := foldKey(link.Path)
 	currentDirectory := parentComponents(link.Path)
 	frames := []resolutionFrame{{
@@ -312,7 +301,6 @@ func (t *Tree) validateChain(link Entry) ([]string, error) {
 		remaining: strings.Split(link.Target, "/"),
 	}}
 	active := map[string]bool{startKey: true}
-	var referenced []string
 	hops := 0
 
 	for len(frames) > 0 {
@@ -330,7 +318,7 @@ func (t *Tree) validateChain(link Entry) ([]string, error) {
 			continue
 		case "..":
 			if len(currentDirectory) == 0 {
-				return nil, &Error{
+				return nil, "", &Error{
 					Path:   link.Path,
 					Target: link.Target,
 					Reason: "target escapes the install root",
@@ -342,7 +330,7 @@ func (t *Tree) validateChain(link Entry) ([]string, error) {
 			candidateKey := foldKey(candidate)
 			if targetLink, isLink := t.linksByKey[candidateKey]; isLink {
 				if active[candidateKey] {
-					return nil, &Error{
+					return nil, "", &Error{
 						Path:   link.Path,
 						Target: link.Target,
 						Reason: fmt.Sprintf("target forms a symlink cycle through %q", targetLink.Path),
@@ -350,7 +338,7 @@ func (t *Tree) validateChain(link Entry) ([]string, error) {
 				}
 				hops++
 				if hops > maxSymlinkHops {
-					return nil, &Error{
+					return nil, "", &Error{
 						Path:   link.Path,
 						Target: link.Target,
 						Reason: "target exceeds maximum symlink depth",
@@ -369,7 +357,7 @@ func (t *Tree) validateChain(link Entry) ([]string, error) {
 			currentDirectory = append(currentDirectory, component)
 		}
 	}
-	return referenced, nil
+	return referenced, strings.Join(currentDirectory, "/"), nil
 }
 
 func topologicalOrder(sorted []Entry, byKey map[string]Entry, dependencies map[string][]string) []Entry {

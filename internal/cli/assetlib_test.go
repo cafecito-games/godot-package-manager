@@ -12,6 +12,7 @@ import (
 
 	"github.com/cafecito-games/godot-package-manager/internal/assetlib"
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
+	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/source"
 	"github.com/cafecito-games/godot-package-manager/internal/tui"
 )
@@ -414,4 +415,30 @@ func TestAssetLibInteractiveUsesLatestStableBrowseOnlyWhenProjectMissing(t *test
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "no project.godot")
+}
+
+func TestAssetLibAddRejectsAnInstallNameThatCollidesWithAnExistingAddon(t *testing.T) {
+	directory := writeAssetLibProject(t, "")
+	manifestPath := filepath.Join(directory, "addons.toml")
+	original := "[addons]\n[addons.Dialogue_Engine]\nsource=\"archive\"\nurl=\"https://example.com/existing.zip\"\n"
+	require.NoError(t, os.WriteFile(manifestPath, []byte(original), 0o644))
+	testAssetLibClient = fakeAssetLibClient{
+		get: func(context.Context, string) (assetlib.AssetDetail, error) {
+			return assetlib.AssetDetail{
+				AssetID: "2598", Title: "Dialogue Engine", Type: "addon",
+				DownloadURL: "https://example.com/dialogue.zip",
+			}, nil
+		},
+	}
+	t.Cleanup(func() { testAssetLibClient = nil })
+
+	cmd := newRootCommand(&Options{})
+	cmd.SetArgs([]string{"assetlib", "add", "2598", "--dir", directory})
+	err := cmd.Execute()
+
+	require.Equal(t, output.ExitManifest, output.CodeFor(err))
+	require.ErrorContains(t, err, `"Dialogue_Engine" and "dialogue_engine"`)
+	content, readErr := os.ReadFile(manifestPath)
+	require.NoError(t, readErr)
+	require.Equal(t, original, string(content))
 }

@@ -5,10 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 
+	"github.com/cafecito-games/godot-package-manager/internal/gitcommand"
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 )
@@ -22,7 +26,7 @@ type GitFetcher struct{}
 // fails (e.g. when Version is a bare commit SHA that the server cannot resolve
 // via smart-fetch), it falls back to a full fetch and then checks out the
 // exact SHA or ref.
-func (f *GitFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (FetchResult, error) {
+func (f *GitFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (result FetchResult, err error) {
 	// Defense in depth: the manifest validator already rejects these, but the
 	// fetcher must not pass a value that git could parse as a command-line flag.
 	if strings.HasPrefix(spec.URL, "-") {
@@ -38,93 +42,150 @@ func (f *GitFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (FetchR
 	if err != nil {
 		return FetchResult{}, &output.FetchError{Err: err}
 	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
 
 	if err := runGit(ctx, dir, "init", "-q"); err != nil {
-		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
 	if err := runGit(ctx, dir, "remote", "add", "origin", spec.URL); err != nil {
-		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
 
 	shallowErr := runGit(ctx, dir, "fetch", "-q", "--depth", "1", "origin", spec.Version)
 	if shallowErr == nil {
 		if err := runGit(ctx, dir, "-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"); err != nil {
-			_ = os.RemoveAll(dir)
 			return FetchResult{}, err
 		}
 	} else {
 		// Shallow fetch failed — fall back to a full fetch so that bare commit
 		// SHAs and other refs not served by the shallow protocol still work.
 		if err := runGit(ctx, dir, "fetch", "-q", "origin"); err != nil {
-			_ = os.RemoveAll(dir)
 			return FetchResult{}, err
 		}
 		if err := runGit(ctx, dir, "-c", "advice.detachedHead=false", "checkout", "-q", spec.Version); err != nil {
-			_ = os.RemoveAll(dir)
 			return FetchResult{}, err
 		}
 	}
 
 	stdout, err := gitOutput(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
-		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
-	return FetchResult{Dir: dir, ResolvedVersion: strings.TrimSpace(stdout)}, nil
+	placeholders, err := placeholderSymlinks(ctx, dir)
+	if err != nil {
+		return FetchResult{}, err
+	}
+	return FetchResult{
+		Dir:                 dir,
+		ResolvedVersion:     strings.TrimSpace(stdout),
+		PlaceholderSymlinks: placeholders,
+	}, nil
 }
 
-// gitCommand builds a git invocation. It disables the `ext::` remote helper
-// (which would let a crafted URL execute arbitrary commands) and credential
-// prompting so a fetch cannot block waiting on terminal input.
-func gitCommand(ctx context.Context, directory string, args ...string) *exec.Cmd {
-	full := append([]string{"-c", "protocol.ext.allow=never"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Dir = directory
-	cmd.Env = append(cleanGitLocalEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0")
-	return cmd
-}
+// placeholderSymlinks finds the symlinks that git checked out as regular files
+// holding the target, which it does where core.symlinks is false. Git for
+// Windows sets that when the user may not create symlinks.
+func placeholderSymlinks(ctx context.Context, directory string) (map[string]string, error) {
+	listing, err := gitOutput(ctx, directory, "ls-files", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	entries, err := gitcommand.ParseIndexEntries([]byte(listing))
+	if err != nil {
+		return nil, &output.FetchError{Err: err}
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, &output.FetchError{Err: err}
+	}
+	defer func() { _ = root.Close() }()
 
-func cleanGitLocalEnv(env []string) []string {
-	cleaned := make([]string, 0, len(env))
-	for _, value := range env {
-		name, _, _ := strings.Cut(value, "=")
-		if isGitLocalEnv(name) {
+	var placeholders map[string]string
+	information := map[string]fs.FileInfo{}
+	for _, entry := range entries {
+		if entry.Mode != gitcommand.SymlinkMode {
 			continue
 		}
-		cleaned = append(cleaned, value)
+		localPath := filepath.FromSlash(entry.Path)
+		info, err := root.Lstat(localPath)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, &output.FetchError{Err: err}
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if info.Size() > maxSymlinkTargetBytes {
+			return nil, &output.FetchError{Err: fmt.Errorf(
+				"symbolic link %q in the repository has a target longer than %d bytes", entry.Path, maxSymlinkTargetBytes)}
+		}
+		target, err := root.ReadFile(localPath)
+		if err != nil {
+			return nil, &output.FetchError{Err: err}
+		}
+		if placeholders == nil {
+			placeholders = map[string]string{}
+		}
+		placeholders[entry.Path] = string(target)
+		information[entry.Path] = info
 	}
-	return cleaned
+	if err := requireUnsharedPlaceholders(root, entries, information); err != nil {
+		return nil, err
+	}
+	return placeholders, nil
 }
 
-func isGitLocalEnv(name string) bool {
-	switch name {
-	case "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-		"GIT_COMMON_DIR",
-		"GIT_CONFIG",
-		"GIT_CONFIG_COUNT",
-		"GIT_CONFIG_PARAMETERS",
-		"GIT_DIR",
-		"GIT_GRAFT_FILE",
-		"GIT_IMPLICIT_WORK_TREE",
-		"GIT_INDEX_FILE",
-		"GIT_INTERNAL_SUPER_PREFIX",
-		"GIT_NO_REPLACE_OBJECTS",
-		"GIT_OBJECT_DIRECTORY",
-		"GIT_PREFIX",
-		"GIT_QUARANTINE_PATH",
-		"GIT_REPLACE_REF_BASE",
-		"GIT_SHALLOW_FILE",
-		"GIT_WORK_TREE":
-		return true
-	default:
-		return strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
+// requireUnsharedPlaceholders refuses a checkout in which a symlink's placeholder
+// and another entry are one file, as happens where the filesystem equates their
+// names. The file may then hold the other entry's content rather than the link's
+// target.
+//
+// Files are compared by identity, because no rule for folding names matches every
+// filesystem. Grouping placeholders by size and modification time, which are
+// equal for one file, avoids comparing every placeholder with every entry.
+func requireUnsharedPlaceholders(
+	root *os.Root, entries []gitcommand.IndexEntry, placeholders map[string]fs.FileInfo,
+) error {
+	if len(placeholders) == 0 {
+		return nil
 	}
+	type signature struct {
+		size     int64
+		modified int64
+	}
+	signatureOf := func(info fs.FileInfo) signature {
+		return signature{size: info.Size(), modified: info.ModTime().UnixNano()}
+	}
+	candidates := map[signature][]string{}
+	for _, entry := range entries {
+		if info, found := placeholders[entry.Path]; found {
+			candidates[signatureOf(info)] = append(candidates[signatureOf(info)], entry.Path)
+		}
+	}
+	for _, entry := range entries {
+		info, err := root.Lstat(filepath.FromSlash(entry.Path))
+		if err != nil {
+			continue
+		}
+		for _, linkPath := range candidates[signatureOf(info)] {
+			if linkPath != entry.Path && os.SameFile(placeholders[linkPath], info) {
+				return &output.InstallError{Err: fmt.Errorf(
+					"the repository contains symbolic link %q and %q, which are one file on this machine",
+					linkPath, entry.Path)}
+			}
+		}
+	}
+	return nil
 }
 
 func runGit(ctx context.Context, directory string, args ...string) error {
-	cmd := gitCommand(ctx, directory, args...)
+	cmd := fetchCommand(ctx, directory, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -135,7 +196,7 @@ func runGit(ctx context.Context, directory string, args ...string) error {
 }
 
 func gitOutput(ctx context.Context, directory string, args ...string) (string, error) {
-	cmd := gitCommand(ctx, directory, args...)
+	cmd := fetchCommand(ctx, directory, args...)
 	stdout, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -145,4 +206,30 @@ func gitOutput(ctx context.Context, directory string, args ...string) (string, e
 		return "", &output.FetchError{Err: fmt.Errorf("git %s: %w", strings.Join(args, " "), err)}
 	}
 	return string(stdout), nil
+}
+
+// fetchCommand builds a git invocation carrying the settings that make a
+// checkout hold the same bytes on every host.
+func fetchCommand(ctx context.Context, directory string, args ...string) *exec.Cmd {
+	command := gitcommand.Command(ctx, directory, append(checkoutSettings(runtime.GOOS), args...)...)
+	// The system-wide attributes file has no setting that turns it off.
+	command.Env = append(command.Env, "GIT_ATTR_NOSYSTEM=1")
+	return command
+}
+
+// checkoutSettings returns options that override the user's own git
+// configuration. A repository's .gitattributes still takes precedence over the
+// line-ending settings, so a file marked eol=crlf is CRLF everywhere.
+func checkoutSettings(operatingSystem string) []string {
+	settings := []string{
+		"-c", "core.autocrlf=false",
+		"-c", "core.eol=lf",
+		// Empty rather than unset, because git reads a default file when it is unset.
+		"-c", "core.attributesFile=",
+	}
+	if operatingSystem == "windows" {
+		// Without this, Git for Windows cannot create paths over 260 characters.
+		settings = append(settings, "-c", "core.longpaths=true")
+	}
+	return settings
 }

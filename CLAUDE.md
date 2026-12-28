@@ -58,9 +58,15 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   implementations, selected by `FetcherForWithLimits(Limits)`. A fetch returns a temp dir, a
   resolved version (commit SHA or tag), and a SHA-256 checksum (empty for git). **The caller owns
   removing `FetchResult.Dir`.** `github-release` reads `GITHUB_TOKEN`, falling back to `GH_TOKEN`.
+  Symlinks missing from the fetched tree are reported in `PlaceholderSymlinks` (git) or
+  `UncreatedSymlinks` (archives).
 - **`internal/installer`** — resolves the subtree to install (explicit `source_path`, else a single
   auto-detected `addons/<name>/`, else the fetched root), then stages a copy and renames it into
-  place, keeping a `.gpm-backup` so an interrupted swap can be recovered on the next run.
+  place, keeping a `.gpm-backup` so an interrupted swap can be recovered on the next run. It also
+  owns removing an addon. It treats symlinks the fetch reported as missing exactly like real ones.
+- **`internal/symlink`** — containment and cycle validation for a tree's symlinks, then creating them
+  through `os.Root`. Where Windows does not allow that, `Materialize` copies the targets within a
+  `Budget`. Only the installer copies, because only it knows which links are part of the addon.
 - **`internal/cli.Runner`** (`internal/cli/run.go`) — the shared orchestrator for `install` and
   `update`, distinguished only by `InstallMode`. `ModeInstall` honors a consistent lock entry (and
   for git pins the fetch to the locked SHA); `ModeUpdate` re-resolves everything. The lock is saved
@@ -70,7 +76,16 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
 - **`internal/tui`** — Bubble Tea models for the interactive `add` wizard and AssetLib browser.
 - **`internal/output`** — exit-code taxonomy and the single JSON/text rendering path.
 - **`internal/atomicfile`** — the single temp-file-plus-rename writer behind every `Save` and the
-  packager's archives. It imports only the standard library, so any layer may use it.
+  packager's archives. It imports only the standard library and `internal/filesystem`, so any layer
+  may use it.
+- **`internal/filesystem`** — `Rename` and `RemoveAll` for paths another program may have open. On
+  Windows they retry for up to two seconds, then return an `InUseError`; elsewhere they are the `os`
+  functions. Use them instead of `os` for anything under `addons/`. It imports only the standard
+  library, so any layer may use it.
+- **`internal/gitcommand`** — builds hardened `git` invocations (cleaned environment, no `ext::`
+  helper, no prompting) and parses `git ls-files -s -z`. It imports only the standard library and
+  returns plain errors, so callers wrap them. Checkout settings such as `core.autocrlf` belong to the
+  git fetcher, because this package also runs against an author's own repository.
 - **`internal/testsupport`** — helpers for tests whose setup differs between operating systems
   (symlinks, permission bits, the temporary directory). Only test files import it.
 
@@ -84,6 +99,10 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   JSON uses `encoding/json/v2`: nil slices render as `[]`, and `omitempty` does not omit `false`
   or `0` (use `omitzero`).
   Diagnostics go through `verbosef`, never `fmt.Print`.
+- **Warnings are for problems the user must see without `--verbose`.** A fetcher returns them in
+  `FetchResult.Warnings` and the installer in `installer.Result.Warnings`. `Runner` puts both in
+  `AddonResult.Warnings` for JSON and passes each to `Runner.Warn`, which prints
+  `warning: <addon>: <text>` to stderr. They never change the exit code.
 - **Global flags live in one `cli.Options`** constructed in `newRootCommand` and passed to every
   subcommand constructor. Commands take `--dir` and go through `loadProject` so discovery,
   parsing, and validation stay uniform.
@@ -91,11 +110,11 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   tests can capture output; `cli.Execute(args, stdout, stderr)` is the single entry point shared by
   `main` and the end-to-end tests.
 - **Seams for tests are package-level vars** — `Runner.FetcherFor`, `testFetcherFor`,
-  `testAssetLibClient`, `runTUI`, `runAssetLibTUI`, `latestStableGodotVersion`. Prefer extending
-  this pattern over introducing network access in tests. Tests use `testify/require` and
-  `t.TempDir()`; some end-to-end tests shell out to real `git`.
+  `testAssetLibClient`, `runTUI`, `runAssetLibTUI`, `latestStableGodotVersion`,
+  `symlink.CreateLink`. Prefer extending this pattern over introducing network access in tests.
+  Tests use `testify/require` and `t.TempDir()`; some end-to-end tests shell out to real `git`.
 - **Untrusted input is treated as hostile.** Addon names, `source_path`, `install_as`, and `exclude`
-  are validated against traversal; the installer re-checks containment, rejects symlinks whose targets
+  are validated against traversal, and names Windows cannot use are rejected on every host; the installer re-checks containment, rejects symlinks whose targets
   are absolute or escape the install root, and downloads are bounded by `--max-download-size` / `--max-extract-size`.
 
 ## Releases

@@ -7,7 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/cafecito-games/godot-package-manager/internal/filesystem"
 )
+
+// rename is a variable so tests can make the replacement fail.
+var rename = filesystem.Rename
 
 // Write replaces the file at path with whatever write produces.
 //
@@ -43,7 +48,10 @@ func Write(path, temporaryPattern string, write func(io.Writer) error) (err erro
 	if err := temporary.Close(); err != nil {
 		return fmt.Errorf("closing temporary file: %w", err)
 	}
-	if err := os.Rename(temporary.Name(), path); err != nil {
+	if err := rename(temporary.Name(), path); err != nil {
+		if filesystem.IsInUse(err) {
+			return fmt.Errorf("could not replace %s: another program may have it open (%w)", path, err)
+		}
 		return fmt.Errorf("replacing file: %w", err)
 	}
 	return nil

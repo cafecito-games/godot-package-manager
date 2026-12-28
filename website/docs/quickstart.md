@@ -16,6 +16,9 @@ On macOS:
 brew install --cask cafecito-games/tap/gpm
 ```
 
+On Windows, download the zip from the releases page and add it to `PATH`. See
+[Installation](installation.md#windows).
+
 Anywhere Go 1.27+ is available:
 
 ```bash

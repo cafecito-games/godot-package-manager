@@ -2,11 +2,9 @@ package cli
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
+	"github.com/cafecito-games/godot-package-manager/internal/installer"
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
-	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/spf13/cobra"
 )
 
@@ -31,8 +29,8 @@ func newRemoveCommand(opts *Options) *cobra.Command {
 			// Remove on-disk files first: if this fails, the addon is still
 			// fully declared in addons.toml/addons.lock, so the project stays
 			// internally consistent and the command can simply be retried.
-			if err := os.RemoveAll(filepath.Join(discovered.AddonsDir, spec.InstallName())); err != nil {
-				return &output.InstallError{Err: err}
+			if err := installer.Remove(spec, discovered.AddonsDir); err != nil {
+				return err
 			}
 			delete(addonManifest.Addons, name)
 			if err := addonManifest.Save(discovered.ManifestPath); err != nil {

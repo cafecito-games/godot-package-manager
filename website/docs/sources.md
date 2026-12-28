@@ -27,6 +27,11 @@ For Git sources, `addons.lock` pins the resolved commit SHA. On later
 `gpm install` runs, `gpm` fetches that exact commit when the lock entry still
 matches the manifest.
 
+Text files are checked out with LF line endings on every host, even when your
+own Git configuration sets `core.autocrlf` or `core.eol`, or your global or
+system attributes file sets line endings. An addon's own `.gitattributes` still
+applies, so a file it marks `eol=crlf` has CRLF line endings everywhere.
+
 ## GitHub Releases
 
 GitHub release sources use the GitHub REST API to find a release by tag and
@@ -63,11 +68,40 @@ locked installs.
 If the archive host requires credentials, include them in the URL format the
 host supports. `gpm` does not manage an archive credential store.
 
+## Symbolic Links
+
 Relative symbolic links inside fetched sources and archives are materialized
 when their targets resolve lexically inside the installed addon root (for
 example, a versioned macOS `.framework`). Symbolic links with absolute targets,
 targets that escape the addon root directly or by chaining, or tar hard-link
 entries are rejected with an install error (exit code 5).
+
+### Symbolic Links On Windows
+
+Windows lets a program create symbolic links only with Developer Mode or a
+privilege that ordinary users lack. When `gpm` is not allowed to create them, it
+copies each link's target to the link's path instead. This applies to every
+source type.
+
+- Copied links are reported in one [warning](json-output.md#warnings) for each
+  addon, which gives their number and names the first three.
+- A link whose target is not in the installed addon, because it does not exist or
+  is under an `exclude` path, is skipped. Skipped links are reported in the same
+  way, in a second warning.
+- A link whose target contains the link itself, directly or through other links,
+  cannot be copied and is an install error (exit code 5).
+- Links outside the installed folder or under an `exclude` path are ignored.
+- Copied files count against `--max-extract-size`, together with everything
+  extracted from the archive. For a Git source only the copies count. Copies that
+  exceed the limit are an install error (exit code 5).
+
+Copies do not change `addons.lock`, so it stays the same on every host.
+
+A copied macOS or iOS `.framework` no longer has its original structure. Export
+macOS and iOS builds from a machine with symbolic links enabled: macOS, Linux,
+or Windows with Developer Mode on. See
+[Troubleshooting](troubleshooting.md#symbolic-links-were-copied-on-windows) to
+replace copies that are already installed.
 
 ## Which Sources Can Be Sliced
 

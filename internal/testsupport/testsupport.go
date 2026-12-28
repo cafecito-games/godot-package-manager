@@ -38,6 +38,21 @@ func RequireSymlinks(t *testing.T) {
 	Symlink(t, "target", filepath.Join(t.TempDir(), "probe"))
 }
 
+// RefuseSymlink has the signature of os.Root.Symlink and fails the way that
+// does on a Windows machine without the privilege. A test puts it in place of
+// symlink.CreateLink with Replace.
+func RefuseSymlink(_ *os.Root, target, link string) error {
+	return &os.LinkError{Op: "symlinkat", Old: target, New: link, Err: errorPrivilegeNotHeld}
+}
+
+// Replace sets a package-level variable for the rest of the test.
+func Replace[Value any](t *testing.T, variable *Value, value Value) {
+	t.Helper()
+	previous := *variable
+	t.Cleanup(func() { *variable = previous })
+	*variable = value
+}
+
 func canSkipSymlinkFailure(err error, operatingSystem string, continuousIntegration bool) bool {
 	return operatingSystem == "windows" && !continuousIntegration && errors.Is(err, errorPrivilegeNotHeld)
 }
@@ -61,6 +76,21 @@ func SetTemporaryDirectory(t *testing.T, directory string) {
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, directory)
 	}
+}
+
+// IgnoresCase reports whether names in directory that differ only in case are
+// one file, which depends on the volume rather than on the operating system.
+func IgnoresCase(t *testing.T, directory string) bool {
+	t.Helper()
+	probe := filepath.Join(directory, "case-probe")
+	if err := os.WriteFile(probe, nil, 0o644); err != nil {
+		t.Fatalf("creating case probe: %v", err)
+	}
+	_, err := os.Lstat(filepath.Join(directory, "CASE-PROBE"))
+	if removeErr := os.Remove(probe); removeErr != nil {
+		t.Fatalf("removing case probe: %v", removeErr)
+	}
+	return err == nil
 }
 
 // PackagedExecutableMode is the archive mode of a file whose executable bit was

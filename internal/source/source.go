@@ -7,6 +7,7 @@ import (
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
+	"github.com/cafecito-games/godot-package-manager/internal/symlink"
 )
 
 // FetchResult is the outcome of fetching an addon source into a temp directory.
@@ -46,11 +47,32 @@ type FetchResult struct {
 	// InstalledSlices, sorted by artifact ID.
 	InstalledArtifacts []string
 
+	// PlaceholderSymlinks maps the paths of symlinks that git checked out as
+	// regular files, because the machine does not support symlinks, to their
+	// targets. Paths are relative to Dir and use "/" separators. The targets are
+	// as untrusted as those of real links.
+	PlaceholderSymlinks map[string]string
+
+	// UncreatedSymlinks maps the paths of an archive's symlinks to their targets
+	// when this machine did not allow creating them. Nothing is in Dir at those
+	// paths. The installer decides what to do about them, because only it knows
+	// which of them are part of the addon.
+	UncreatedSymlinks map[string]string
+
+	// CopyBudget is what remains of the extraction limits for copying
+	// UncreatedSymlinks. It is nil when there are none.
+	CopyBudget *symlink.Budget
+
 	// Diagnostics are notes about the fetch that are not failures: a host the
 	// addon publishes no slice for, or a manifest field the sliced path ignores.
 	// They travel on FetchResult because it is the only channel by which a fetch
 	// outcome reaches the caller, and a Fetcher writes to no stream of its own.
 	Diagnostics []string
+
+	// Warnings are problems with the fetched tree that the user should see
+	// without asking for verbose output. The caller reports them with the
+	// installation's own warnings.
+	Warnings []string
 }
 
 // ArtifactResult records one non-selectable shared archive from a format-2
@@ -72,6 +94,12 @@ type Fetcher interface {
 type Limits struct {
 	MaxDownloadBytes  int64
 	MaxExtractedBytes int64
+}
+
+// CopyBudget returns the budget for copying symlinks into an addon whose fetch
+// did not already use part of one.
+func (l Limits) CopyBudget() symlink.Budget {
+	return newExtractGuard(l.MaxExtractedBytes).remaining()
 }
 
 // FetcherFor returns the Fetcher matching the spec's source type using the

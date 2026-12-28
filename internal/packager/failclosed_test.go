@@ -446,6 +446,13 @@ ios.template_release.arm64 = { "bin/libsupport.a" : "res://Frameworks" }
 			wantText: "must not contain a path separator",
 		},
 		{
+			name:     "the version cannot be a file name on Windows",
+			config:   "[package]\nname = \"addon\"\naddon_path = \"addons/addon\"\nversion = \"1.0?\"\n",
+			files:    minimalFiles(),
+			wantCode: output.ExitManifest,
+			wantText: "must not contain '?'",
+		},
+		{
 			name:   "the output directory is not writable",
 			config: validConfig,
 			files:  minimalFiles(),
@@ -602,7 +609,7 @@ func TestPackageRefusesANameThatCannotBeAnAssetName(t *testing.T) {
 	_, err := packager.Package(packager.Options{Directory: root, OutputDirectory: outputDirectory})
 	require.Error(t, err)
 	require.Equal(t, output.ExitManifest, output.CodeFor(err))
-	require.Contains(t, err.Error(), "colon")
+	require.Contains(t, err.Error(), `must not contain ':'`)
 	remaining, readErr := os.ReadDir(outputDirectory)
 	require.NoError(t, readErr)
 	require.Empty(t, remaining, "a refused name still produced output")

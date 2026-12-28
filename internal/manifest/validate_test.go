@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
@@ -344,5 +345,155 @@ func TestValidatePlatformsAndIndexFailClosed(t *testing.T) {
 			require.Equal(t, output.ExitCode(3), output.CodeFor(err))
 			require.Contains(t, err.Error(), testCase.errorContains)
 		})
+	}
+}
+
+func TestValidateAddonName(t *testing.T) {
+	accepted := []string{
+		"dialogue_manager", "Foo", "foo.bar", ".hidden", "with space", "diálogo", "console",
+		"com", "com0", "com10", "lpt", "null", "auxiliary", "x.con",
+		"gpm-backup", "dlg.gpm-backup.old", "gpm-staging-1", "dlg.gpm-staging-1",
+	}
+	for _, name := range accepted {
+		t.Run("accepts "+name, func(t *testing.T) {
+			require.NoError(t, ValidateAddonName(name))
+		})
+	}
+
+	rejected := []struct {
+		name          string
+		errorContains string
+	}{
+		{"", "empty"},
+		{".", "directory name"},
+		{"..", "directory name"},
+		{"/absolute", "path separators"},
+		{"a/b", "path separators"},
+		{`a\b`, "path separators"},
+		{`C:\addon`, "path separators"},
+		{"C:addon", "':'"},
+		{"a<b", "'<'"},
+		{"a>b", "'>'"},
+		{`a"b`, `'"'`},
+		{"a|b", "'|'"},
+		{"a?b", "'?'"},
+		{"a*b", "'*'"},
+		{"a\x00b", "control character"},
+		{"a\nb", "control character"},
+		{"a\x7fb", "control character"},
+		{"trailing.", "end with"},
+		{"trailing ", "end with"},
+		{"CON", "reserved"},
+		{"prn", "reserved"},
+		{"Aux", "reserved"},
+		{"nul.txt", "reserved"},
+		{"NUL.tar.gz", "reserved"},
+		{"con .txt", "reserved"},
+		{"COM1", "reserved"},
+		{"com9.cfg", "reserved"},
+		{"LPT1", "reserved"},
+		{"lpt9", "reserved"},
+		{"COM¹", "reserved"},
+		{"conin$", "reserved"},
+		{"CONOUT$", "reserved"},
+		{"dlg.gpm-backup", "reserved by gpm"},
+		{"dlg.GPM-Backup", "reserved by gpm"},
+		{"dlg.gpm-bac\u212aup", "reserved by gpm"}, // the Kelvin sign folds to k
+		{".gpm-backup", "reserved by gpm"},
+		{".gpm-staging-123", "reserved by gpm"},
+		{".GPM-Staging-", "reserved by gpm"},
+	}
+	for _, testCase := range rejected {
+		t.Run("rejects "+strconv.Quote(testCase.name), func(t *testing.T) {
+			err := ValidateAddonName(testCase.name)
+			require.Error(t, err)
+			require.Contains(t, err.Error(), testCase.errorContains)
+			if testCase.name != "" {
+				require.Contains(t, err.Error(), strconv.Quote(testCase.name))
+			}
+		})
+	}
+}
+
+func TestValidateAppliesNameRulesToInstallAs(t *testing.T) {
+	m := &Manifest{Addons: map[string]AddonSpec{
+		"x": {Name: "x", Source: SourceGit, URL: "u", Version: "v1", InstallAs: "nul"},
+	}}
+	err := m.Validate()
+	require.Equal(t, output.ExitManifest, output.CodeFor(err))
+	require.ErrorContains(t, err, "install_as")
+	require.ErrorContains(t, err, `"nul"`)
+}
+
+func TestValidateSourcePath(t *testing.T) {
+	for _, sourcePath := range []string{".", "addons/x", "./addons/x/", "addons/../x", "..x"} {
+		t.Run("accepts "+sourcePath, func(t *testing.T) {
+			require.NoError(t, validateSourcePath(sourcePath))
+		})
+	}
+	rejected := []struct {
+		sourcePath    string
+		errorContains string
+	}{
+		{"..", "escape"},
+		{"addons/../../x", "escape"},
+		{"/addons/x", "absolute"},
+		{"C:/addons", "drive"},
+		{"c:addons", "drive"},
+		{`addons\x`, "separators"},
+		{`\addons`, "separators"},
+		{`..\x`, "separators"},
+	}
+	for _, testCase := range rejected {
+		t.Run("rejects "+testCase.sourcePath, func(t *testing.T) {
+			err := validateSourcePath(testCase.sourcePath)
+			require.ErrorContains(t, err, testCase.errorContains)
+			require.ErrorContains(t, err, strconv.Quote(testCase.sourcePath))
+		})
+	}
+}
+
+func TestValidateRejectsCollidingInstallNames(t *testing.T) {
+	archive := func(installAs string) AddonSpec {
+		return AddonSpec{Source: SourceArchive, URL: "https://example.com/a.zip", InstallAs: installAs}
+	}
+	cases := []struct {
+		name   string
+		addons map[string]AddonSpec
+		want   []string
+	}{
+		{"different names", map[string]AddonSpec{"a": archive(""), "b": archive("")}, nil},
+		{"install_as avoids a collision", map[string]AddonSpec{"Foo": archive(""), "foo": archive("bar")}, nil},
+		{"names differ by case", map[string]AddonSpec{"foo": archive(""), "Foo": archive("")}, []string{`"Foo"`, `"foo"`}},
+		{"install_as equals a name", map[string]AddonSpec{"a": archive("b"), "b": archive("")}, []string{`"a"`, `"b"`}},
+		{"identical install_as", map[string]AddonSpec{"a": archive("x"), "b": archive("x")}, []string{`"a"`, `"b"`}},
+		{"non-ASCII case", map[string]AddonSpec{"a": archive("ÉΣ"), "b": archive("éς")}, []string{`"a"`, `"b"`}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := (&Manifest{Addons: testCase.addons}).Validate()
+			if testCase.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, output.ExitManifest, output.CodeFor(err))
+			for _, want := range testCase.want {
+				require.ErrorContains(t, err, want)
+			}
+		})
+	}
+}
+
+func TestValidateReportsTheSameProblemEveryTime(t *testing.T) {
+	addon := AddonSpec{Source: SourceArchive, URL: "https://example.com/a.zip"}
+	broken := AddonSpec{Source: "ftp"}
+	colliding := &Manifest{Addons: map[string]AddonSpec{
+		"b": addon, "B": addon, "a": addon, "A": addon, "c": addon, "C": addon,
+	}}
+	invalid := &Manifest{Addons: map[string]AddonSpec{"d": broken, "a": broken, "c": broken, "b": broken}}
+	// Map iteration order is random, so one run could pass by luck.
+	for range 50 {
+		require.ErrorContains(t, colliding.Validate(), `"A" and "a"`)
+		require.ErrorContains(t, invalid.Validate(), `addon "a"`)
 	}
 }
