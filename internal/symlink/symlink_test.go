@@ -37,7 +37,7 @@ func TestTreeValidatesFourSymlinkFrameworkLayout(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(destination), 0o755))
 		require.NoError(t, os.WriteFile(destination, []byte("payload"), 0o644))
 	}
-	require.NoError(t, tree.Materialize(root))
+	require.NoError(t, tree.Create(root))
 
 	target, err := os.Readlink(filepath.Join(root, "bin", "macos", "SwiftGodot.framework", "SwiftGodot"))
 	require.NoError(t, err)
@@ -55,7 +55,7 @@ func TestTreePermitsDanglingContainedSymlink(t *testing.T) {
 	require.NoError(t, tree.AddSymlink("SwiftGodot.framework/Headers", "Versions/Current/Headers"))
 
 	root := t.TempDir()
-	require.NoError(t, tree.Materialize(root))
+	require.NoError(t, tree.Create(root))
 
 	info, err := os.Lstat(filepath.Join(root, "SwiftGodot.framework", "Headers"))
 	require.NoError(t, err)

@@ -39,7 +39,7 @@ func newInstallScenario(t *testing.T) installScenario {
 }
 
 func (s installScenario) install() (Result, error) {
-	return Install(s.fetched, s.spec, s.addonsDir)
+	return Install(s.fetched, s.spec, s.addonsDir, source.Limits{})
 }
 
 func requirePlugin(t *testing.T, directory, want string) {

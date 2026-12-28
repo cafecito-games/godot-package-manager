@@ -38,6 +38,21 @@ func RequireSymlinks(t *testing.T) {
 	Symlink(t, "target", filepath.Join(t.TempDir(), "probe"))
 }
 
+// RefuseSymlink has the signature of os.Root.Symlink and fails the way that
+// does on a Windows machine without the privilege. A test puts it in place of
+// symlink.CreateLink with Replace.
+func RefuseSymlink(_ *os.Root, target, link string) error {
+	return &os.LinkError{Op: "symlinkat", Old: target, New: link, Err: errorPrivilegeNotHeld}
+}
+
+// Replace sets a package-level variable for the rest of the test.
+func Replace[Value any](t *testing.T, variable *Value, value Value) {
+	t.Helper()
+	previous := *variable
+	t.Cleanup(func() { *variable = previous })
+	*variable = value
+}
+
 func canSkipSymlinkFailure(err error, operatingSystem string, continuousIntegration bool) bool {
 	return operatingSystem == "windows" && !continuousIntegration && errors.Is(err, errorPrivilegeNotHeld)
 }

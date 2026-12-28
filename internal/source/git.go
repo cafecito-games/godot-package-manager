@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -24,7 +26,7 @@ type GitFetcher struct{}
 // fails (e.g. when Version is a bare commit SHA that the server cannot resolve
 // via smart-fetch), it falls back to a full fetch and then checks out the
 // exact SHA or ref.
-func (f *GitFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (FetchResult, error) {
+func (f *GitFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (result FetchResult, err error) {
 	// Defense in depth: the manifest validator already rejects these, but the
 	// fetcher must not pass a value that git could parse as a command-line flag.
 	if strings.HasPrefix(spec.URL, "-") {
@@ -40,41 +42,98 @@ func (f *GitFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (FetchR
 	if err != nil {
 		return FetchResult{}, &output.FetchError{Err: err}
 	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
 
 	if err := runGit(ctx, dir, "init", "-q"); err != nil {
-		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
 	if err := runGit(ctx, dir, "remote", "add", "origin", spec.URL); err != nil {
-		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
 
 	shallowErr := runGit(ctx, dir, "fetch", "-q", "--depth", "1", "origin", spec.Version)
 	if shallowErr == nil {
 		if err := runGit(ctx, dir, "-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"); err != nil {
-			_ = os.RemoveAll(dir)
 			return FetchResult{}, err
 		}
 	} else {
 		// Shallow fetch failed — fall back to a full fetch so that bare commit
 		// SHAs and other refs not served by the shallow protocol still work.
 		if err := runGit(ctx, dir, "fetch", "-q", "origin"); err != nil {
-			_ = os.RemoveAll(dir)
 			return FetchResult{}, err
 		}
 		if err := runGit(ctx, dir, "-c", "advice.detachedHead=false", "checkout", "-q", spec.Version); err != nil {
-			_ = os.RemoveAll(dir)
 			return FetchResult{}, err
 		}
 	}
 
 	stdout, err := gitOutput(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
-		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
-	return FetchResult{Dir: dir, ResolvedVersion: strings.TrimSpace(stdout)}, nil
+	placeholders, err := placeholderSymlinks(ctx, dir)
+	if err != nil {
+		return FetchResult{}, err
+	}
+	return FetchResult{
+		Dir:                 dir,
+		ResolvedVersion:     strings.TrimSpace(stdout),
+		PlaceholderSymlinks: placeholders,
+	}, nil
+}
+
+// placeholderSymlinks finds the symlinks that git checked out as regular files
+// holding the target, which it does where core.symlinks is false. Git for
+// Windows sets that when the user may not create symlinks.
+func placeholderSymlinks(ctx context.Context, directory string) (map[string]string, error) {
+	listing, err := gitOutput(ctx, directory, "ls-files", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	entries, err := gitcommand.ParseIndexEntries([]byte(listing))
+	if err != nil {
+		return nil, &output.FetchError{Err: err}
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, &output.FetchError{Err: err}
+	}
+	defer func() { _ = root.Close() }()
+
+	var placeholders map[string]string
+	for _, entry := range entries {
+		if entry.Mode != gitcommand.SymlinkMode {
+			continue
+		}
+		localPath := filepath.FromSlash(entry.Path)
+		info, err := root.Lstat(localPath)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, &output.FetchError{Err: err}
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if info.Size() > maxSymlinkTargetBytes {
+			return nil, &output.FetchError{Err: fmt.Errorf(
+				"symbolic link %q in the repository has a target longer than %d bytes", entry.Path, maxSymlinkTargetBytes)}
+		}
+		target, err := root.ReadFile(localPath)
+		if err != nil {
+			return nil, &output.FetchError{Err: err}
+		}
+		if placeholders == nil {
+			placeholders = map[string]string{}
+		}
+		placeholders[entry.Path] = string(target)
+	}
+	return placeholders, nil
 }
 
 func runGit(ctx context.Context, directory string, args ...string) error {

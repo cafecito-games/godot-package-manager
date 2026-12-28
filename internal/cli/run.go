@@ -62,6 +62,10 @@ type Runner struct {
 	// behaves as a default install does.
 	SelectionMode slice.SelectionMode
 
+	// Limits bounds what the installer may write in place of symlinks. The zero
+	// value yields the built-in defaults.
+	Limits source.Limits
+
 	FetcherFor func(manifest.AddonSpec) (source.Fetcher, error)
 
 	// Diagnosef reports a note about the run that is not a failure: a fetcher's
@@ -86,6 +90,7 @@ func NewRunner(addonsDir, lockPath, statePath string, limits source.Limits, mode
 		LockPath:      lockPath,
 		StatePath:     statePath,
 		SelectionMode: mode,
+		Limits:        limits,
 		FetcherFor:    source.FetcherForWithLimits(limits, mode),
 	}
 }
@@ -199,7 +204,7 @@ func (r *Runner) InstallAddons(ctx context.Context, addonManifest *manifest.Mani
 			return nil, err
 		}
 
-		installed, err := installer.Install(fetched, spec, r.AddonsDir)
+		installed, err := installer.Install(fetched, spec, r.AddonsDir, r.Limits)
 		_ = os.RemoveAll(fetched.Dir)
 		if err != nil {
 			return nil, err

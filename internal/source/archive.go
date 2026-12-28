@@ -92,15 +92,18 @@ func (f *ArchiveFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (Fe
 	if err != nil {
 		return FetchResult{}, &output.FetchError{Err: err}
 	}
-	if err := extractArchive(spec.URL, archivePath, dir, f.maxExtracted); err != nil {
+	guard := newExtractGuard(f.maxExtracted)
+	if err := extractArchive(spec.URL, archivePath, dir, guard); err != nil {
 		_ = os.RemoveAll(dir)
 		return FetchResult{}, err
 	}
-	return FetchResult{
+	result := FetchResult{
 		Dir:             dir,
 		ResolvedVersion: spec.Version,
 		Checksum:        checksum,
-	}, nil
+	}
+	guard.reportSymlinks(&result)
+	return result, nil
 }
 
 // httpGet issues a GET request and returns the response on a 200 status. The
@@ -190,11 +193,9 @@ func downloadToFile(ctx context.Context, client *http.Client, rawURL string, hea
 	return tmp.Name(), hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// extractArchive extracts the archive at archivePath into dir under a guard of
-// its own, which is the single-archive case every unsliced fetch takes.
-// maxExtracted <= 0 uses the package default cap.
-func extractArchive(nameHint, archivePath, dir string, maxExtracted int64) error {
-	guard := newExtractGuard(maxExtracted)
+// extractArchive extracts the only archive of an unsliced fetch into dir. guard
+// must not have been used for anything else.
+func extractArchive(nameHint, archivePath, dir string, guard *extractGuard) error {
 	if err := extractArchiveInto(nameHint, archivePath, dir, guard, nil); err != nil {
 		return err
 	}
@@ -240,6 +241,9 @@ type extractGuard struct {
 	bytes    int64
 	maxBytes int64
 	symlinks *symlink.Tree
+	// symlinksRefused is set by finalize when this machine does not allow
+	// creating symlinks, so none of them are on disk.
+	symlinksRefused bool
 	// overBudget builds the error reported when a limit is exceeded. It exists
 	// because the answer depends on what the budget bounds: one archive the
 	// installer is unpacking, or a set of remote archives an index asked the
@@ -287,11 +291,39 @@ func (g *extractGuard) addBytes(n int64) error {
 	return nil
 }
 
+// finalize creates the symlinks of everything extracted under the guard. Not
+// being allowed to is not a failure: the installer copies the targets instead.
+// Copying here would also expand, or fail on, links outside the installed addon.
 func (g *extractGuard) finalize(dir string) error {
-	if err := g.symlinks.Materialize(dir); err != nil {
+	err := g.symlinks.Create(dir)
+	if errors.Is(err, symlink.ErrNotAllowed) {
+		g.symlinksRefused = true
+		return nil
+	}
+	if _, unsupported := errors.AsType[*symlink.Error](err); unsupported {
 		return unsupportedArchiveSymlinkError("", err)
 	}
+	if err != nil {
+		return &output.InstallError{Err: fmt.Errorf("creating the archive's symbolic links: %w", err)}
+	}
 	return nil
+}
+
+func (g *extractGuard) remaining() symlink.Budget {
+	return symlink.Budget{Entries: maxExtractedFiles - g.files, Bytes: g.maxBytes - g.bytes}
+}
+
+// reportSymlinks records in result the symlinks finalize could not create.
+func (g *extractGuard) reportSymlinks(result *FetchResult) {
+	if !g.symlinksRefused {
+		return
+	}
+	result.UncreatedSymlinks = map[string]string{}
+	for _, link := range g.symlinks.Links() {
+		result.UncreatedSymlinks[link.Path] = link.Target
+	}
+	budget := g.remaining()
+	result.CopyBudget = &budget
 }
 
 func unsupportedArchiveSymlinkError(fallbackName string, err error) error {
