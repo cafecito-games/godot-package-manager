@@ -6,97 +6,207 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/cafecito-games/godot-package-manager/internal/filesystem"
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/source"
 	"github.com/cafecito-games/godot-package-manager/internal/symlink"
 )
 
+// backupSuffix marks the copy of an installed addon kept while its replacement
+// is moved into place.
+const backupSuffix = ".gpm-backup"
+
+// These are variables so tests can make changes to the addons directory fail.
+var (
+	rename    = filesystem.Rename
+	removeAll = filesystem.RemoveAll
+)
+
+// Result describes a completed installation.
+type Result struct {
+	// Warnings are problems the user should know about that did not prevent the
+	// installation. The caller adds which addon they concern.
+	Warnings []string
+}
+
 // Install resolves the source subtree within fetched.Dir and copies it into
 // <addonsDir>/<spec.InstallName()>, replacing any existing directory atomically.
-// If copying fails partway, the existing addon is left untouched (rollback-safe).
-func Install(fetched source.FetchResult, spec manifest.AddonSpec, addonsDir string) error {
+// If it fails, the existing addon is left in place or moved back. The one
+// exception is a failure to move it back, whose error says where it is.
+func Install(fetched source.FetchResult, spec manifest.AddonSpec, addonsDir string) (result Result, err error) {
 	sourceRoot, err := resolveSourcePath(fetched.Dir, spec.SourcePath)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 
 	if err := os.MkdirAll(addonsDir, 0o755); err != nil {
-		return &output.InstallError{Err: err}
+		return Result{}, &output.InstallError{Err: err}
 	}
 
-	destination := filepath.Join(addonsDir, spec.InstallName())
-	if err := containmentCheck(addonsDir, destination); err != nil {
-		return err
+	addon, err := locateAddon(spec, addonsDir)
+	if err != nil {
+		return Result{}, err
 	}
-
-	backupPath := destination + ".gpm-backup"
-	if err := recoverBackup(destination, backupPath); err != nil {
-		return err
+	if err := addon.recoverBackup(); err != nil {
+		return Result{}, err
 	}
 
 	// Copy into a staging directory on the same filesystem so the final rename is atomic.
 	staging, err := os.MkdirTemp(addonsDir, ".gpm-staging-*")
 	if err != nil {
-		return &output.InstallError{Err: err}
+		return Result{}, &output.InstallError{Err: err}
 	}
+	defer func() {
+		if err != nil {
+			_ = removeAll(staging)
+		}
+	}()
 
 	if err := copyTree(sourceRoot, staging, spec.Exclude); err != nil {
-		_ = os.RemoveAll(staging)
-		return wrapInstallError(err)
+		return Result{}, wrapInstallError(err)
 	}
+	if err := addon.replaceWith(staging); err != nil {
+		return Result{}, err
+	}
+	result.Warnings = append(result.Warnings, addon.discardBackup()...)
+	return result, nil
+}
 
-	// Atomically swap staging into place, preserving the old directory as a
-	// backup so we can restore it if the rename of staging fails.
-	_, statErr := os.Stat(destination)
-	destinationExists := statErr == nil
-
-	if destinationExists {
-		if err := os.Rename(destination, backupPath); err != nil {
-			_ = os.RemoveAll(staging)
-			return &output.InstallError{Err: fmt.Errorf("could not back up existing addon: %w", err)}
-		}
-		if err := os.Rename(staging, destination); err != nil {
-			// Restore the backup so the addon is not lost.
-			_ = os.Rename(backupPath, destination)
-			_ = os.RemoveAll(staging)
-			return &output.InstallError{Err: fmt.Errorf("could not move staged addon into place: %w", err)}
-		}
-		_ = os.RemoveAll(backupPath)
-	} else {
-		if err := os.Rename(staging, destination); err != nil {
-			_ = os.RemoveAll(staging)
-			return &output.InstallError{Err: fmt.Errorf("could not move staged addon into place: %w", err)}
+// Remove deletes an installed addon and any backup of it. If it fails partway,
+// calling it again finishes the job.
+func Remove(spec manifest.AddonSpec, addonsDir string) error {
+	addon, err := locateAddon(spec, addonsDir)
+	if err != nil {
+		return err
+	}
+	// The backup goes first. Were it the one left behind, the next installation
+	// would take it for the only surviving copy and restore it.
+	for _, path := range []string{addon.backup, addon.destination} {
+		if err := removeAll(path); err != nil {
+			return addon.changeError("remove", "could not remove "+addon.displayPath, err)
 		}
 	}
-
 	return nil
 }
 
-// recoverBackup repairs the state left by a process that crashed mid-swap. If a
-// leftover `<destination>.gpm-backup` exists, it is restored when destination
-// is missing (the backup is the only surviving copy) or removed when
-// destination is present (the backup is stale).
-func recoverBackup(destination, backupPath string) error {
-	if _, err := os.Lstat(backupPath); err != nil {
+// DiscardStaleBackup retries deleting a backup that an earlier installation had
+// to leave behind. The caller must know that the installed addon is complete,
+// because the backup may otherwise be the only good copy.
+func DiscardStaleBackup(spec manifest.AddonSpec, addonsDir string) (Result, error) {
+	addon, err := locateAddon(spec, addonsDir)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Warnings: addon.discardBackup()}, nil
+}
+
+// addonLocation holds the paths one addon occupies.
+type addonLocation struct {
+	destination string
+	backup      string
+	displayPath string // destination relative to the project, for messages
+}
+
+func locateAddon(spec manifest.AddonSpec, addonsDir string) (addonLocation, error) {
+	destination := filepath.Join(addonsDir, spec.InstallName())
+	if err := containmentCheck(addonsDir, destination); err != nil {
+		return addonLocation{}, err
+	}
+	return addonLocation{
+		destination: destination,
+		backup:      destination + backupSuffix,
+		displayPath: path.Join(filepath.Base(addonsDir), spec.InstallName()),
+	}, nil
+}
+
+// replaceWith moves staging to the destination, first moving an existing addon
+// to the backup path so it can be moved back if that fails.
+func (a addonLocation) replaceWith(staging string) error {
+	_, statErr := os.Stat(a.destination)
+	destinationExists := statErr == nil
+	if destinationExists {
+		if err := rename(a.destination, a.backup); err != nil {
+			return a.changeError("replace", "could not back up existing addon", err)
+		}
+	}
+	err := rename(staging, a.destination)
+	if err == nil {
+		return nil
+	}
+	failure := a.changeError("replace", "could not move staged addon into place", err)
+	if !destinationExists {
+		return failure
+	}
+	if restoreErr := rename(a.backup, a.destination); restoreErr != nil {
+		return &output.InstallError{Err: fmt.Errorf(
+			"%w; the previous version could not be restored and is in %s: %w", failure, a.backup, restoreErr)}
+	}
+	return failure
+}
+
+// recoverBackup repairs the state left by a process that crashed mid-swap, or
+// that could not delete its backup. A leftover backup is restored when the
+// destination is missing (the backup is the only surviving copy) or removed when
+// the destination is present (the backup is stale).
+//
+// Failing to remove a stale backup is an error here although it is only a
+// warning after an installation. The backup path must be free before the
+// installed addon can be moved there, so continuing could only fail later, and
+// using a different path would leave two backups with no record of which one to
+// restore after a crash.
+func (a addonLocation) recoverBackup() error {
+	if _, err := os.Lstat(a.backup); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		return &output.InstallError{Err: err}
 	}
-	if _, err := os.Stat(destination); errors.Is(err, fs.ErrNotExist) {
-		if err := os.Rename(backupPath, destination); err != nil {
-			return &output.InstallError{Err: fmt.Errorf("restoring interrupted addon backup: %w", err)}
+	_, err := os.Stat(a.destination)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := rename(a.backup, a.destination); err != nil {
+			return a.changeError("restore", "restoring interrupted addon backup", err)
 		}
 		return nil
 	}
-	if err := os.RemoveAll(backupPath); err != nil {
+	if err != nil {
+		// Without knowing whether the addon is there, the backup may be the only copy.
 		return &output.InstallError{Err: err}
 	}
+	if err := removeAll(a.backup); err != nil {
+		return a.changeError("replace", "could not remove the old backup "+a.backup, err)
+	}
 	return nil
+}
+
+// discardBackup deletes the backup, if any, and returns a warning if it cannot.
+func (a addonLocation) discardBackup() []string {
+	err := removeAll(a.backup)
+	if err == nil {
+		return nil
+	}
+	backup := a.displayPath + backupSuffix
+	if filesystem.IsInUse(err) {
+		return []string{fmt.Sprintf("could not delete the old copy in %s: a file in it may be in use. "+
+			"Close the Godot editor; the next install tries again (%v)", backup, err)}
+	}
+	return []string{fmt.Sprintf("could not delete the old copy in %s; the next install tries again: %v", backup, err)}
+}
+
+// changeError explains a failure to change the addon's directory. verb completes
+// "could not ..." when a file may be in use; otherwise describes any other
+// failure.
+func (a addonLocation) changeError(verb, otherwise string, err error) error {
+	if filesystem.IsInUse(err) {
+		return &output.InstallError{Err: fmt.Errorf(
+			"could not %s %s: a file in it may be in use. Close the Godot editor and try again (%w)",
+			verb, a.displayPath, err)}
+	}
+	return &output.InstallError{Err: fmt.Errorf("%s: %w", otherwise, err)}
 }
 
 // containmentCheck returns an error if destination is not strictly inside

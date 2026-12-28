@@ -175,7 +175,7 @@ func (r *Runner) InstallAddons(ctx context.Context, addonManifest *manifest.Mani
 			return nil, err
 		}
 
-		err = installer.Install(fetched, spec, r.AddonsDir)
+		_, err = installer.Install(fetched, spec, r.AddonsDir)
 		_ = os.RemoveAll(fetched.Dir)
 		if err != nil {
 			return nil, err
