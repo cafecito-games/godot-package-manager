@@ -60,7 +60,8 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   removing `FetchResult.Dir`.** `github-release` reads `GITHUB_TOKEN`, falling back to `GH_TOKEN`.
 - **`internal/installer`** — resolves the subtree to install (explicit `source_path`, else a single
   auto-detected `addons/<name>/`, else the fetched root), then stages a copy and renames it into
-  place, keeping a `.gpm-backup` so an interrupted swap can be recovered on the next run.
+  place, keeping a `.gpm-backup` so an interrupted swap can be recovered on the next run. It also
+  owns removing an addon.
 - **`internal/cli.Runner`** (`internal/cli/run.go`) — the shared orchestrator for `install` and
   `update`, distinguished only by `InstallMode`. `ModeInstall` honors a consistent lock entry (and
   for git pins the fetch to the locked SHA); `ModeUpdate` re-resolves everything. The lock is saved
@@ -89,6 +90,10 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   JSON uses `encoding/json/v2`: nil slices render as `[]`, and `omitempty` does not omit `false`
   or `0` (use `omitzero`).
   Diagnostics go through `verbosef`, never `fmt.Print`.
+- **Warnings are for problems the user must see without `--verbose`.** A fetcher returns them in
+  `FetchResult.Warnings` and the installer in `installer.Result.Warnings`. `Runner` puts both in
+  `AddonResult.Warnings` for JSON and passes each to `Runner.Warn`, which prints
+  `warning: <addon>: <text>` to stderr. They never change the exit code.
 - **Global flags live in one `cli.Options`** constructed in `newRootCommand` and passed to every
   subcommand constructor. Commands take `--dir` and go through `loadProject` so discovery,
   parsing, and validation stay uniform.

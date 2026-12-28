@@ -76,10 +76,7 @@ func newAddCommand(opts *Options) *cobra.Command {
 				return err
 			}
 			runner := newAddRunner(discovered.AddonsDir, discovered.LockPath, discovered.StatePath, limitsFor(opts), selectionMode)
-			runner.Diagnosef = func(format string, args ...any) { verbosef(cmd, opts, format, args...) }
-			if testFetcherFor != nil {
-				runner.FetcherFor = testFetcherFor
-			}
+			connectRunner(runner, cmd, opts)
 			results, err := runner.InstallAddons(cmd.Context(), addonManifest, []string{spec.Name}, ModeInstall)
 			if err != nil {
 				delete(addonManifest.Addons, spec.Name)

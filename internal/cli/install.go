@@ -29,7 +29,7 @@ func newInstallCommand(opts *Options) *cobra.Command {
 			verbosef(cmd, opts, "project: %s\nmanifest: %s\nlockfile: %s\nstate: %s\n",
 				discovered.Root, discovered.ManifestPath, discovered.LockPath, discovered.StatePath)
 			runner := NewRunner(discovered.AddonsDir, discovered.LockPath, discovered.StatePath, limitsFor(opts), selectionMode)
-			runner.Diagnosef = func(format string, args ...any) { verbosef(cmd, opts, format, args...) }
+			connectRunner(runner, cmd, opts)
 			results, err := runner.InstallAddons(cmd.Context(), addonManifest, nil, ModeInstall)
 			if err != nil {
 				return err

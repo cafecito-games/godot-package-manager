@@ -302,10 +302,7 @@ func addAndInstallAssetLibSpec(
 		return err
 	}
 	runner := NewRunner(discovered.AddonsDir, discovered.LockPath, discovered.StatePath, limitsFor(opts), slice.SelectDeclaredPlatforms)
-	runner.Diagnosef = func(format string, args ...any) { verbosef(cmd, opts, format, args...) }
-	if testFetcherFor != nil {
-		runner.FetcherFor = testFetcherFor
-	}
+	connectRunner(runner, cmd, opts)
 	results, err := runner.InstallAddons(cmd.Context(), addonManifest, []string{spec.Name}, ModeInstall)
 	if err != nil {
 		delete(addonManifest.Addons, spec.Name)

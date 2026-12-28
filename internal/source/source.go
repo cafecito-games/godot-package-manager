@@ -51,6 +51,11 @@ type FetchResult struct {
 	// They travel on FetchResult because it is the only channel by which a fetch
 	// outcome reaches the caller, and a Fetcher writes to no stream of its own.
 	Diagnostics []string
+
+	// Warnings are problems with the fetched tree that the user should see
+	// without asking for verbose output. The caller reports them with the
+	// installation's own warnings.
+	Warnings []string
 }
 
 // ArtifactResult records one non-selectable shared archive from a format-2

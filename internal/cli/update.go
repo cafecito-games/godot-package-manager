@@ -33,7 +33,7 @@ func newUpdateCommand(opts *Options) *cobra.Command {
 				}
 			}
 			runner := NewRunner(discovered.AddonsDir, discovered.LockPath, discovered.StatePath, limitsFor(opts), selectionMode)
-			runner.Diagnosef = func(format string, args ...any) { verbosef(cmd, opts, format, args...) }
+			connectRunner(runner, cmd, opts)
 			results, err := runner.InstallAddons(cmd.Context(), addonManifest, args, ModeUpdate)
 			if err != nil {
 				return err

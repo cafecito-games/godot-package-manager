@@ -134,3 +134,20 @@ func verbosef(cmd *cobra.Command, opts *Options, format string, args ...any) {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), format, args...)
 	}
 }
+
+// warnf reports a problem the user should see without asking for verbose output.
+// Under --json, warnings belong in the command's payload instead.
+func warnf(cmd *cobra.Command, opts *Options, format string, args ...any) {
+	if !opts.Quiet && !opts.JSON {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: "+format+"\n", args...)
+	}
+}
+
+// connectRunner sends a Runner's notes and warnings to the command's error stream.
+func connectRunner(runner *Runner, cmd *cobra.Command, opts *Options) {
+	runner.Diagnosef = func(format string, args ...any) { verbosef(cmd, opts, format, args...) }
+	runner.Warn = func(addonName, warning string) { warnf(cmd, opts, "%s: %s", addonName, warning) }
+	if testFetcherFor != nil {
+		runner.FetcherFor = testFetcherFor
+	}
+}
