@@ -193,6 +193,8 @@ rejected:
   `CONOUT$`, `COM1` to `COM9`, and `LPT1` to `LPT9`, also with the superscript
   digits `¹`, `²`, and `³`. This applies in any case and with any extension,
   so `nul` and `con.assets` are rejected too.
+- Names ending in `.gpm-backup` or beginning with `.gpm-staging-`, in any case.
+  `gpm` uses them for its own folders under `addons/`.
 
 Two addons cannot have the same installed name when case is ignored. The
 installed name is `install_as`, or the table key without it. `Foo` and `foo`

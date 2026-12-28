@@ -148,6 +148,9 @@ it additionally rejects:
 - a trailing dot or space
 - reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`), in any case
   and with any extension
+- names ending in `.gpm-backup` or beginning with `.gpm-staging-`, in any case. The installer uses
+  these for its own folders beside the addons: an addon named `dlg.gpm-backup` would be deleted as the
+  stale backup of `dlg`.
 
 `source_path` additionally rejects backslashes, a leading `/`, and drive prefixes on every host.
 

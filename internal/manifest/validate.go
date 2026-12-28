@@ -62,6 +62,16 @@ func (m *Manifest) validateInstallNames(names []string) error {
 // control characters, that Windows does not allow in a file name.
 const WindowsForbiddenCharacters = `<>:"|?*`
 
+// The installer puts folders with these names beside the addons, so no addon may
+// use one: it would be deleted or replaced as though it were such a folder.
+const (
+	// BackupSuffix follows the install name of an addon whose previous version
+	// is kept while the new one is moved into place.
+	BackupSuffix = ".gpm-backup"
+	// StagingPrefix begins the name of a folder an addon is assembled in.
+	StagingPrefix = ".gpm-staging-"
+)
+
 // ValidateAddonName rejects names that could escape the addons directory when
 // used as a single path segment, and names Windows cannot use for a folder.
 // The rules are the same on every host because addons.toml is shared: a name
@@ -92,7 +102,21 @@ func ValidateAddonName(name string) error {
 	if isWindowsDeviceName(name) {
 		return fmt.Errorf("addon name %q is reserved by Windows for a device", name)
 	}
+	if isInstallerName(name) {
+		return fmt.Errorf("addon name %q is reserved by gpm, which uses names ending in %q or beginning with %q for its own folders",
+			name, BackupSuffix, StagingPrefix)
+	}
 	return nil
+}
+
+// isInstallerName ignores case because some filesystems do. It compares whole
+// characters, since folding can change how many bytes one takes.
+func isInstallerName(name string) bool {
+	characters := []rune(name)
+	return len(characters) >= len(BackupSuffix) &&
+		strings.EqualFold(string(characters[len(characters)-len(BackupSuffix):]), BackupSuffix) ||
+		len(characters) >= len(StagingPrefix) &&
+			strings.EqualFold(string(characters[:len(StagingPrefix)]), StagingPrefix)
 }
 
 // isWindowsDeviceName reports whether Windows may open a device instead of a

@@ -17,10 +17,6 @@ import (
 	"github.com/cafecito-games/godot-package-manager/internal/symlink"
 )
 
-// backupSuffix marks the copy of an installed addon kept while its replacement
-// is moved into place.
-const backupSuffix = ".gpm-backup"
-
 // These are variables so tests can make changes to the addons directory fail.
 var (
 	rename    = filesystem.Rename
@@ -61,7 +57,7 @@ func Install(fetched source.FetchResult, spec manifest.AddonSpec, addonsDir stri
 	}
 
 	// Copy into a staging directory on the same filesystem so the final rename is atomic.
-	staging, err := os.MkdirTemp(addonsDir, ".gpm-staging-*")
+	staging, err := os.MkdirTemp(addonsDir, manifest.StagingPrefix+"*")
 	if err != nil {
 		return Result{}, &output.InstallError{Err: err}
 	}
@@ -132,7 +128,7 @@ func locateAddon(spec manifest.AddonSpec, addonsDir string) (addonLocation, erro
 	}
 	return addonLocation{
 		destination: destination,
-		backup:      destination + backupSuffix,
+		backup:      destination + manifest.BackupSuffix,
 		displayPath: path.Join(filepath.Base(addonsDir), spec.InstallName()),
 	}, nil
 }
@@ -202,7 +198,7 @@ func (a addonLocation) discardBackup() []string {
 	if err == nil {
 		return nil
 	}
-	backup := a.displayPath + backupSuffix
+	backup := a.displayPath + manifest.BackupSuffix
 	if filesystem.IsInUse(err) {
 		return []string{fmt.Sprintf("could not delete the old copy in %s: a file in it may be in use. "+
 			"Close the Godot editor; the next install tries again (%v)", backup, err)}

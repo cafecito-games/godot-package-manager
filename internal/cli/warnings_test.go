@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
+	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/source"
 	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 	"github.com/stretchr/testify/require"
@@ -129,4 +130,15 @@ func TestInstallWarnsUntilALeftoverBackupIsDeleted(t *testing.T) {
 	require.Zero(t, Execute([]string{"install", "--dir", directory}, &stdout, &stderr))
 	require.Empty(t, stderr.String())
 	require.NoDirExists(t, backup)
+}
+
+// Without the reservation, installing the first addon again would delete the
+// second as a stale backup.
+func TestInstallRefusesAnAddonNamedLikeABackup(t *testing.T) {
+	directory := newWarningProject(t, "dlg", `"dlg.gpm-backup"`)
+
+	var stdout, stderr bytes.Buffer
+	require.Equal(t, output.ExitManifest, Execute([]string{"install", "--dir", directory}, &stdout, &stderr))
+	require.Contains(t, stderr.String(), `"dlg.gpm-backup"`)
+	require.NoDirExists(t, filepath.Join(directory, "addons"))
 }

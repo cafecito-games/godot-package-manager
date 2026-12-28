@@ -352,6 +352,7 @@ func TestValidateAddonName(t *testing.T) {
 	accepted := []string{
 		"dialogue_manager", "Foo", "foo.bar", ".hidden", "with space", "diálogo", "console",
 		"com", "com0", "com10", "lpt", "null", "auxiliary", "x.con",
+		"gpm-backup", "dlg.gpm-backup.old", "gpm-staging-1", "dlg.gpm-staging-1",
 	}
 	for _, name := range accepted {
 		t.Run("accepts "+name, func(t *testing.T) {
@@ -395,6 +396,12 @@ func TestValidateAddonName(t *testing.T) {
 		{"COM¹", "reserved"},
 		{"conin$", "reserved"},
 		{"CONOUT$", "reserved"},
+		{"dlg.gpm-backup", "reserved by gpm"},
+		{"dlg.GPM-Backup", "reserved by gpm"},
+		{"dlg.gpm-bac\u212aup", "reserved by gpm"}, // the Kelvin sign folds to k
+		{".gpm-backup", "reserved by gpm"},
+		{".gpm-staging-123", "reserved by gpm"},
+		{".GPM-Staging-", "reserved by gpm"},
 	}
 	for _, testCase := range rejected {
 		t.Run("rejects "+strconv.Quote(testCase.name), func(t *testing.T) {
