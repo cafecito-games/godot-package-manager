@@ -83,10 +83,12 @@ The git fetcher passes these for every command, overriding user configuration:
 
 - `core.autocrlf=false` and `core.eol=lf`, on all hosts. An addon's own `.gitattributes` still
   applies, so a file marked `eol=crlf` is CRLF everywhere.
+- An empty `core.attributesFile` and `GIT_ATTR_NOSYSTEM=1`, on all hosts. The user's global and the
+  system attributes files can also set line endings.
 - `core.longpaths=true`, on Windows only.
 
-This changes results on macOS or Linux only for users who set `core.autocrlf=true` or a
-non-default `core.eol`.
+This changes results on macOS or Linux only for users who set `core.autocrlf=true`, a non-default
+`core.eol`, or attributes of their own.
 
 ### 3. Files in use
 

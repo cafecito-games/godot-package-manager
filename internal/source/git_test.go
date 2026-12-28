@@ -70,7 +70,7 @@ func TestGitFetchBadRef(t *testing.T) {
 }
 
 func TestCheckoutSettings(t *testing.T) {
-	everywhere := []string{"-c", "core.autocrlf=false", "-c", "core.eol=lf"}
+	everywhere := []string{"-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.attributesFile="}
 	cases := []struct {
 		operatingSystem string
 		want            []string
@@ -84,6 +84,13 @@ func TestCheckoutSettings(t *testing.T) {
 			require.Equal(t, testCase.want, checkoutSettings(testCase.operatingSystem))
 		})
 	}
+}
+
+func TestFetchCommandIgnoresSystemAttributes(t *testing.T) {
+	t.Setenv("GIT_ATTR_NOSYSTEM", "0")
+	environment := fetchCommand(t.Context(), t.TempDir(), "checkout").Environ()
+	require.Contains(t, environment, "GIT_ATTR_NOSYSTEM=1")
+	require.NotContains(t, environment, "GIT_ATTR_NOSYSTEM=0")
 }
 
 func TestGitFetchIgnoresUserLineEndingSettings(t *testing.T) {
@@ -110,15 +117,28 @@ func TestGitFetchIgnoresUserLineEndingSettings(t *testing.T) {
 	run("commit", "-q", "-m", "init")
 	run("tag", "v1.0")
 
+	hostileAttributes := []byte("* text eol=crlf\n")
+	attributesPath := filepath.Join(t.TempDir(), "attributes")
+	require.NoError(t, os.WriteFile(attributesPath, hostileAttributes, 0o644))
+	// Git reads this file when core.attributesFile is not set at all.
+	defaultConfiguration := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(defaultConfiguration, "git"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(defaultConfiguration, "git", "attributes"), hostileAttributes, 0o644))
+
 	configurations := map[string]string{
-		"autocrlf": "[core]\n\tautocrlf = true\n",
-		"eol":      "[core]\n\tautocrlf = false\n\teol = crlf\n",
+		"autocrlf":                "[core]\n\tautocrlf = true\n",
+		"eol":                     "[core]\n\tautocrlf = false\n\teol = crlf\n",
+		"attributes file":         "[core]\n\tattributesFile = " + filepath.ToSlash(attributesPath) + "\n",
+		"default attributes file": "",
 	}
 	for name, configuration := range configurations {
 		t.Run(name, func(t *testing.T) {
 			configurationPath := filepath.Join(t.TempDir(), "gitconfig")
 			require.NoError(t, os.WriteFile(configurationPath, []byte(configuration), 0o644))
 			t.Setenv("GIT_CONFIG_GLOBAL", configurationPath)
+			if name == "default attributes file" {
+				t.Setenv("XDG_CONFIG_HOME", defaultConfiguration)
+			}
 
 			result, err := (&GitFetcher{}).Fetch(t.Context(), manifest.AddonSpec{
 				Source: manifest.SourceGit, URL: repository, Version: "v1.0",

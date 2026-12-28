@@ -104,14 +104,22 @@ func gitOutput(ctx context.Context, directory string, args ...string) (string, e
 // fetchCommand builds a git invocation carrying the settings that make a
 // checkout hold the same bytes on every host.
 func fetchCommand(ctx context.Context, directory string, args ...string) *exec.Cmd {
-	return gitcommand.Command(ctx, directory, append(checkoutSettings(runtime.GOOS), args...)...)
+	command := gitcommand.Command(ctx, directory, append(checkoutSettings(runtime.GOOS), args...)...)
+	// The system-wide attributes file has no setting that turns it off.
+	command.Env = append(command.Env, "GIT_ATTR_NOSYSTEM=1")
+	return command
 }
 
 // checkoutSettings returns options that override the user's own git
 // configuration. A repository's .gitattributes still takes precedence over the
 // line-ending settings, so a file marked eol=crlf is CRLF everywhere.
 func checkoutSettings(operatingSystem string) []string {
-	settings := []string{"-c", "core.autocrlf=false", "-c", "core.eol=lf"}
+	settings := []string{
+		"-c", "core.autocrlf=false",
+		"-c", "core.eol=lf",
+		// Empty rather than unset, because git reads a default file when it is unset.
+		"-c", "core.attributesFile=",
+	}
 	if operatingSystem == "windows" {
 		// Without this, Git for Windows cannot create paths over 260 characters.
 		settings = append(settings, "-c", "core.longpaths=true")

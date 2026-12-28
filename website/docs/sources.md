@@ -28,9 +28,9 @@ For Git sources, `addons.lock` pins the resolved commit SHA. On later
 matches the manifest.
 
 Text files are checked out with LF line endings on every host, even when your
-own Git configuration sets `core.autocrlf` or `core.eol`. An addon's
-`.gitattributes` still applies, so a file it marks `eol=crlf` has CRLF line
-endings everywhere.
+own Git configuration sets `core.autocrlf` or `core.eol`, or your global or
+system attributes file sets line endings. An addon's own `.gitattributes` still
+applies, so a file it marks `eol=crlf` has CRLF line endings everywhere.
 
 ## GitHub Releases
 
