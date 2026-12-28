@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 
 	"github.com/cafecito-games/godot-package-manager/internal/gitcommand"
@@ -77,7 +78,7 @@ func (f *GitFetcher) Fetch(ctx context.Context, spec manifest.AddonSpec) (FetchR
 }
 
 func runGit(ctx context.Context, directory string, args ...string) error {
-	cmd := gitcommand.Command(ctx, directory, args...)
+	cmd := fetchCommand(ctx, directory, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -88,7 +89,7 @@ func runGit(ctx context.Context, directory string, args ...string) error {
 }
 
 func gitOutput(ctx context.Context, directory string, args ...string) (string, error) {
-	cmd := gitcommand.Command(ctx, directory, args...)
+	cmd := fetchCommand(ctx, directory, args...)
 	stdout, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -98,4 +99,22 @@ func gitOutput(ctx context.Context, directory string, args ...string) (string, e
 		return "", &output.FetchError{Err: fmt.Errorf("git %s: %w", strings.Join(args, " "), err)}
 	}
 	return string(stdout), nil
+}
+
+// fetchCommand builds a git invocation carrying the settings that make a
+// checkout hold the same bytes on every host.
+func fetchCommand(ctx context.Context, directory string, args ...string) *exec.Cmd {
+	return gitcommand.Command(ctx, directory, append(checkoutSettings(runtime.GOOS), args...)...)
+}
+
+// checkoutSettings returns options that override the user's own git
+// configuration. A repository's .gitattributes still takes precedence over the
+// line-ending settings, so a file marked eol=crlf is CRLF everywhere.
+func checkoutSettings(operatingSystem string) []string {
+	settings := []string{"-c", "core.autocrlf=false", "-c", "core.eol=lf"}
+	if operatingSystem == "windows" {
+		// Without this, Git for Windows cannot create paths over 260 characters.
+		settings = append(settings, "-c", "core.longpaths=true")
+	}
+	return settings
 }

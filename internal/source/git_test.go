@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,4 +67,75 @@ func TestGitFetchBadRef(t *testing.T) {
 	require.Error(t, err)
 	var fetchError *output.FetchError
 	require.ErrorAs(t, err, &fetchError)
+}
+
+func TestCheckoutSettings(t *testing.T) {
+	everywhere := []string{"-c", "core.autocrlf=false", "-c", "core.eol=lf"}
+	cases := []struct {
+		operatingSystem string
+		want            []string
+	}{
+		{"linux", everywhere},
+		{"darwin", everywhere},
+		{"windows", append(slices.Clone(everywhere), "-c", "core.longpaths=true")},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.operatingSystem, func(t *testing.T) {
+			require.Equal(t, testCase.want, checkoutSettings(testCase.operatingSystem))
+		})
+	}
+}
+
+func TestGitFetchIgnoresUserLineEndingSettings(t *testing.T) {
+	repository := t.TempDir()
+	run := func(arguments ...string) {
+		t.Helper()
+		command := exec.Command("git", append([]string{"-c", "core.autocrlf=false"}, arguments...)...)
+		command.Dir = repository
+		command.Env = gitTestEnv()
+		combined, err := command.CombinedOutput()
+		require.NoError(t, err, string(combined))
+	}
+	files := map[string]string{
+		".gitattributes": "*.gd text\n*.bat text eol=crlf\n",
+		"plugin.cfg":     "[plugin]\nname=\"x\"\n",
+		"plugin.gd":      "extends Node\npass\n",
+		"build.bat":      "echo one\necho two\n",
+	}
+	run("init", "-q")
+	for name, content := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(repository, name), []byte(content), 0o644))
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	run("tag", "v1.0")
+
+	configurations := map[string]string{
+		"autocrlf": "[core]\n\tautocrlf = true\n",
+		"eol":      "[core]\n\tautocrlf = false\n\teol = crlf\n",
+	}
+	for name, configuration := range configurations {
+		t.Run(name, func(t *testing.T) {
+			configurationPath := filepath.Join(t.TempDir(), "gitconfig")
+			require.NoError(t, os.WriteFile(configurationPath, []byte(configuration), 0o644))
+			t.Setenv("GIT_CONFIG_GLOBAL", configurationPath)
+
+			result, err := (&GitFetcher{}).Fetch(t.Context(), manifest.AddonSpec{
+				Source: manifest.SourceGit, URL: repository, Version: "v1.0",
+			})
+			require.NoError(t, err)
+			defer os.RemoveAll(result.Dir)
+
+			want := map[string]string{
+				"plugin.cfg": files["plugin.cfg"],
+				"plugin.gd":  files["plugin.gd"],
+				"build.bat":  "echo one\r\necho two\r\n",
+			}
+			for fileName, wantContent := range want {
+				content, err := os.ReadFile(filepath.Join(result.Dir, fileName))
+				require.NoError(t, err)
+				require.Equal(t, wantContent, string(content), fileName)
+			}
+		})
+	}
 }
