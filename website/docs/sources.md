@@ -27,6 +27,11 @@ For Git sources, `addons.lock` pins the resolved commit SHA. On later
 `gpm install` runs, `gpm` fetches that exact commit when the lock entry still
 matches the manifest.
 
+Text files are checked out with LF line endings on every host, even when your
+own Git configuration sets `core.autocrlf` or `core.eol`. An addon's
+`.gitattributes` still applies, so a file it marks `eol=crlf` has CRLF line
+endings everywhere.
+
 ## GitHub Releases
 
 GitHub release sources use the GitHub REST API to find a release by tag and
@@ -63,11 +68,34 @@ locked installs.
 If the archive host requires credentials, include them in the URL format the
 host supports. `gpm` does not manage an archive credential store.
 
+## Symbolic Links
+
 Relative symbolic links inside fetched sources and archives are materialized
 when their targets resolve lexically inside the installed addon root (for
 example, a versioned macOS `.framework`). Symbolic links with absolute targets,
 targets that escape the addon root directly or by chaining, or tar hard-link
 entries are rejected with an install error (exit code 5).
+
+### Symbolic Links On Windows
+
+Windows lets a program create symbolic links only with Developer Mode or a
+privilege that ordinary users lack. When `gpm` is not allowed to create them, it
+copies each link's target to the link's path instead. This applies to every
+source type.
+
+- Each copied link is reported as a [warning](json-output.md#warnings).
+- A link whose target does not exist is skipped with a warning.
+- A link that contains itself, directly or through other links, cannot be copied
+  and is an install error (exit code 5).
+- Copied files count against `--max-extract-size`.
+
+Copies do not change `addons.lock`, so it stays the same on every host.
+
+A copied macOS or iOS `.framework` no longer has its original structure. Export
+macOS and iOS builds from a machine with symbolic links enabled: macOS, Linux,
+or Windows with Developer Mode on. See
+[Troubleshooting](troubleshooting.md#symbolic-links-were-copied-on-windows) to
+replace copies that are already installed.
 
 ## Which Sources Can Be Sliced
 

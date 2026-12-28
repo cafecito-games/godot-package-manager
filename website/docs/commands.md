@@ -232,6 +232,14 @@ gpm package
 gpm package --dir path/to/addon-repo --out dist --version 1.4.1
 ```
 
+:::warning
+
+Do not run `gpm package` on Windows yet. The archives it writes there may have
+missing executable permissions or broken symbolic links. Package addons on macOS
+or Linux.
+
+:::
+
 | Flag | Notes |
 | --- | --- |
 | `--dir` | Addon repository directory holding `gpm-package.toml`. Defaults to the current directory. |

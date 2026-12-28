@@ -167,7 +167,8 @@ auto-detection. Missing exclusion directories are ignored.
 - Git sources require `url` and `version`.
 - GitHub release sources require `repo` and `version`.
 - Archive sources require an HTTP(S) `url`.
-- `source_path` cannot be absolute or escape the fetched root with `..`.
+- Addon names, `install_as`, and `source_path` must follow the rules in
+  [Names And Paths](#names-and-paths).
 - `exclude` entries cannot be empty, absolute, the install root itself, or
   escape the install root with `..`.
 - `checksum` must be a 64-character lowercase SHA-256 digest and is not valid
@@ -176,3 +177,32 @@ auto-detection. Missing exclusion directories are ignored.
   declared. The `[project]` list is checked on its own, so a typo is reported
   even in a manifest that declares no addons yet.
 - `index` is valid only for `archive` sources and must be an HTTP(S) URL.
+
+### Names And Paths
+
+`addons.toml` is shared between machines, so these rules are the same on every
+host. A name that works only on Linux would break a teammate on Windows.
+
+Addon names and `install_as` values must be single directory names. These are
+rejected:
+
+- `.` and `..`.
+- Names containing `/`, `\`, control characters, or any of `< > : " | ? *`.
+- Names ending with a dot or a space.
+- Names Windows reserves for devices: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to
+  `COM9`, and `LPT1` to `LPT9`. This applies in any case and with any extension,
+  so `nul` and `con.assets` are rejected too.
+
+Two addons cannot have the same installed name when case is ignored. The
+installed name is `install_as`, or the table key without it. `Foo` and `foo`
+share one folder on Windows and on most macOS volumes, so one would replace the
+other. The error names both addons; set `install_as` on one of them.
+
+`source_path` uses forward slashes on every host. It cannot:
+
+- Contain a backslash.
+- Start with `/` or a drive prefix such as `C:`.
+- Escape the fetched root with `..`.
+
+Earlier `gpm` versions accepted some of these values. A manifest that uses one
+now fails with exit code 3, and the error names the value to change.

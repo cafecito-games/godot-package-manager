@@ -63,8 +63,15 @@ brew install --cask cafecito-games/tap/gpm
 go install github.com/cafecito-games/godot-package-manager/cmd/gpm@latest
 ```
 
-**Prebuilt binaries** for macOS and Linux are on the
-[releases page](https://github.com/cafecito-games/godot-package-manager/releases/latest).
+**Windows**
+
+Download the `windows_amd64` or `windows_arm64` zip from the
+[releases page](https://github.com/cafecito-games/godot-package-manager/releases/latest),
+extract it, and add the folder to your `PATH`. The binary is not code-signed, so
+SmartScreen may warn the first time you run it. See the
+[installation guide](https://cafecito-games.github.io/godot-package-manager/docs/installation).
+
+**Prebuilt binaries** for macOS and Linux are on the same releases page.
 
 Addons that come from Git also need `git` on your `PATH`.
 
@@ -124,7 +131,7 @@ covers every field, including `exclude` and `install_as`.
 | `gpm update [addon...]` | Resolve again and rewrite the pins |
 | `gpm list` | Show declared addons and whether they are installed |
 | `gpm remove <addon>` | Remove an addon from the manifest, the lock, and disk |
-| `gpm package` | Split your own addon into per-platform archives |
+| `gpm package` | Split your own addon into per-platform archives (not on Windows yet) |
 
 Run `gpm <command> --help` for flags.
 

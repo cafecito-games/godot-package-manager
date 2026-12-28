@@ -376,6 +376,14 @@ tree, and [Lockfile](lockfile.md#sliced-addons) for what `addons.lock` pins.
 
 ## Publishing A Sliced Addon
 
+:::warning
+
+Do not run `gpm package` on Windows yet. The archives it writes there may have
+missing executable permissions or broken symbolic links. Package addons on macOS
+or Linux.
+
+:::
+
 ### gpm-package.toml
 
 `gpm package` runs in the addon's own repository and reads `gpm-package.toml`

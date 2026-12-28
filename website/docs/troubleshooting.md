@@ -287,6 +287,67 @@ Changing the selection mode *is* reconciled, in both directions: widening to
 re-materializes the addon without the others. Only a change inside an addon
 directory that `gpm` still considers complete goes unnoticed.
 
+## An Addon's Files Are In Use
+
+On Windows, an addon folder cannot be replaced or removed while another program
+has one of its files open. The usual cause is the Godot editor, which keeps an
+addon's DLLs open:
+
+```text
+could not replace addons/example: a file in it may be in use. Close the Godot editor and try again.
+```
+
+`gpm` retries for up to two seconds before it reports this, because antivirus
+scanners can hold files open briefly. Close the editor and run the command
+again.
+
+- If `gpm install` or `gpm update` fails this way, the addon that was already
+  installed is unchanged.
+- If `gpm remove` fails this way, some of the addon's files may already be gone.
+  `addons.toml` and `addons.lock` are not changed yet, so running it again
+  finishes the job.
+- If the new version is in place but the old one could not be deleted, the
+  install succeeds with a warning and leaves an `addons/<name>.gpm-backup`
+  folder. `gpm` removes it the next time it installs that addon. You can also
+  delete it yourself after closing the editor.
+
+A similar error can name `addons.toml`, `addons.lock`, or another file that `gpm`
+writes. Close the program that has that file open, then try again.
+
+## Symbolic Links Were Copied On Windows
+
+A [warning](json-output.md#warnings) says that symbolic links were copied. This
+is expected when Windows does not allow `gpm` to create them. The
+copies have the same contents as the files they stand in for. Do not export
+macOS or iOS builds from that checkout, because a copied `.framework` no longer
+has its original structure.
+
+To install real symbolic links, turn on Developer Mode in the Windows settings.
+Then delete the addon's folder and install it again:
+
+```powershell
+Remove-Item -Recurse -Force addons\example
+gpm install
+```
+
+An install error about a link that contains itself means the link has no finite
+copy. Turn on Developer Mode, or install that addon on macOS or Linux.
+
+## A Path Is Too Long On Windows
+
+Many Windows programs cannot open paths longer than about 260 characters. `gpm`
+turns on Git's long path support for its own Git commands, so fetching an addon
+with deep folders works without changing your Git configuration. Other programs
+may still fail to open the installed files.
+
+Move the project to a shorter path, such as `C:\games\my-game`. If your own
+`git clone` of the project fails with `Filename too long`, turn on long paths for
+Git:
+
+```powershell
+git config --global core.longpaths true
+```
+
 ## Git Is Not Found
 
 Git sources require `git` on `PATH`. Verify:
@@ -295,4 +356,5 @@ Git sources require `git` on `PATH`. Verify:
 git --version
 ```
 
-Install Git with your OS package manager, then retry `gpm install`.
+Install Git with your OS package manager, or [Git for
+Windows](https://git-scm.com/downloads/win), then retry `gpm install`.
