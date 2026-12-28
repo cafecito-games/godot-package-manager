@@ -14,6 +14,7 @@ import (
 
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 	"github.com/stretchr/testify/require"
 )
 
@@ -351,6 +352,7 @@ func TestArchiveExtractRejectsSymlinkEntry(t *testing.T) {
 }
 
 func TestArchiveExtractMaterializesContainedSymlinks(t *testing.T) {
+	testsupport.RequireSymlinks(t)
 	links := []struct{ name, target string }{
 		// Deliberately emit links before the target files exist to prove
 		// dangling/out-of-order entries work cleanly.

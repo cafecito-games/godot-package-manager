@@ -5,6 +5,7 @@ package testsupport
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
@@ -28,6 +29,13 @@ func Symlink(t *testing.T, target, link string) {
 		t.Skipf("this machine does not allow creating symlinks: %v", err)
 	}
 	t.Fatalf("creating symlink %s: %v", link, err)
+}
+
+// RequireSymlinks applies the same rule as Symlink to a test whose links are
+// created by the code under test rather than by the test itself.
+func RequireSymlinks(t *testing.T) {
+	t.Helper()
+	Symlink(t, "target", filepath.Join(t.TempDir(), "probe"))
 }
 
 func canSkipSymlinkFailure(err error, operatingSystem string, continuousIntegration bool) bool {
