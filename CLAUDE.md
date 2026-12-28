@@ -77,6 +77,10 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   Windows they retry for up to two seconds, then return an `InUseError`; elsewhere they are the `os`
   functions. Use them instead of `os` for anything under `addons/`. It imports only the standard
   library, so any layer may use it.
+- **`internal/gitcommand`** — builds hardened `git` invocations (cleaned environment, no `ext::`
+  helper, no prompting) and parses `git ls-files -s -z`. It imports only the standard library and
+  returns plain errors, so callers wrap them. Checkout settings such as `core.autocrlf` belong to the
+  git fetcher, because this package also runs against an author's own repository.
 - **`internal/testsupport`** — helpers for tests whose setup differs between operating systems
   (symlinks, permission bits, the temporary directory). Only test files import it.
 
