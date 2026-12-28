@@ -214,10 +214,12 @@ file over a link, so the content can match the index without being a placeholder
 convert line endings in placeholders, so the bytes are compared unchanged. Submodules inside the
 addon folder are not checked.
 
-**Paths that do not work on Windows.** On every host, packaging warns when a packaged file or folder
+**Paths that cannot be installed.** On every host, packaging warns when a packaged file or folder
 has a name Windows cannot use, by the rules in section 4, and when two packaged paths differ only by
-case. The second also applies to default macOS volumes. These are warnings, not errors, because the
-addon still works on the hosts its author tested.
+case. The sliced fetcher already refuses such a pair on every host when the installed slices contain
+both, so a pair in `core` makes the addon impossible to install. These are warnings, not errors,
+because some consumers may be unaffected: those not on Windows, and those who install only one of
+the colliding slices.
 
 **Line endings.** The packager archives the bytes on disk. The docs recommend a `.gitattributes`
 file so every machine checks out the same bytes.
@@ -277,7 +279,7 @@ tests force it on every host.
   case, run on every host.
 - **Packaging:** each row of the `executable` table; a listed file produces the same archive bytes
   whether or not its disk bit is set; unmatched pattern; placeholder symlink rejected; a warning for
-  each kind of path that does not work on Windows. A package-level variable for the host check lets
+  each kind of path that cannot be installed. A package-level variable for the host check lets
   the Windows behavior run on every host.
 - **Existing tests:** those using `chmod` to force failures skip on Windows. The one running
   `grep` is rewritten in Go. Tests that write a local repository path into TOML use forward slashes,

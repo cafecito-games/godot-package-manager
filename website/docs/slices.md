@@ -483,11 +483,17 @@ On every host, `gpm package` prints a warning when:
 - A file or folder name cannot be used on Windows, such as `aux.gd` or
   `what?.png`. The [rules for addon names](manifest.md#names-and-paths) apply to each
   part of the path.
-- Two paths differ only in letter case, such as `Icon.svg` and `icon.svg`.
-  Windows and most macOS volumes keep only one of them.
+- Two paths differ only in letter case, such as `Icon.svg` and `icon.svg`. `gpm`
+  refuses to install them together on every host, because Windows and most macOS
+  volumes would keep only one.
 
-The archives are still written. Rename the files if people install the addon on
-those systems.
+The archives are still written, but rename the files before you publish them:
+
+- An addon with a name that Windows cannot use fails to install there if the
+  file is in one of the installed slices.
+- An addon with two paths that differ only in letter case fails to install
+  wherever both are needed. If both are in `core`, that is every install. If they
+  are in different slices, only projects that install both slices are affected.
 
 ### What Partitioning Does To A .gdextension
 

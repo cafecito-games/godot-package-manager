@@ -7,16 +7,16 @@ import (
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 )
 
-// portablePathWarnings describes the packaged paths that do not survive
-// extraction on every host: names Windows does not allow, and paths a volume
-// that ignores letter case merges into one.
+// portablePathWarnings describes the packaged paths that some or all consumers
+// cannot install: names Windows does not allow, and paths that differ only in
+// letter case, which the sliced fetcher refuses to merge on any host.
 //
 // paths are relative to the addon root, use "/" separators, and are in ascending
 // order. They span every archive, because a consumer merges archives into one
 // folder.
 //
-// These are warnings rather than errors because the addon still works on the
-// hosts its author tested.
+// These are warnings rather than errors because some consumers may be unaffected:
+// those not on Windows, and those who install only one of the colliding slices.
 func portablePathWarnings(paths []string) []string {
 	var warnings []string
 	reported := map[string]bool{}
@@ -43,7 +43,7 @@ func portablePathWarnings(paths []string) []string {
 		matching := pathsByFoldedPath[foldCase(filePath)]
 		if len(matching) > 1 && matching[0] == filePath {
 			warnings = append(warnings, fmt.Sprintf(
-				"%s differ only in letter case, so Windows and most macOS volumes keep only one of them",
+				"%s differ only in letter case, so gpm refuses, on every host, to install slices that together contain more than one of them",
 				describePaths(matching),
 			))
 		}
@@ -51,10 +51,10 @@ func portablePathWarnings(paths []string) []string {
 	return warnings
 }
 
-// foldCase maps paths that differ only in letter case to one string. Going
-// through upper case first unites letters that have several lower-case forms.
+// foldCase maps paths that differ only in letter case to one string, by the same
+// rule the sliced fetcher uses to refuse them.
 func foldCase(value string) string {
-	return strings.ToLower(strings.ToUpper(value))
+	return strings.ToLower(value)
 }
 
 // describePaths lists paths for a diagnostic, in the order given.

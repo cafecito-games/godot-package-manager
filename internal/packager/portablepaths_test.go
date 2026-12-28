@@ -32,12 +32,13 @@ func TestPortablePathWarnings(t *testing.T) {
 		},
 		{
 			"paths differing by case", []string{"Icons/Star.svg", "README.md", "icons/STAR.svg", "icons/star.svg"},
-			[]string{`"Icons/Star.svg", "icons/STAR.svg" and "icons/star.svg" differ only in letter case, so Windows and most macOS volumes keep only one of them`},
+			[]string{`"Icons/Star.svg", "icons/STAR.svg" and "icons/star.svg" differ only in letter case, so gpm refuses, on every host, to install slices that together contain more than one of them`},
 		},
 		{
 			"case beyond ASCII", []string{"É.gd", "é.gd"},
-			[]string{`"É.gd" and "é.gd" differ only in letter case, so Windows and most macOS volumes keep only one of them`},
+			[]string{`"É.gd" and "é.gd" differ only in letter case, so gpm refuses, on every host, to install slices that together contain more than one of them`},
 		},
+		{"letters that gpm does not fold together", []string{"s.gd", "ſ.gd"}, nil},
 		{"folders differing by case hold different files", []string{"Icons/a.svg", "icons/b.svg"}, nil},
 	}
 	for _, testCase := range cases {
