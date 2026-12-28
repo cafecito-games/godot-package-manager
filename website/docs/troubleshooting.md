@@ -381,6 +381,9 @@ the link.
    git checkout -- bin/example
    ```
 
+   If the error says that a file is `recorded as` a different spelling, use that
+   spelling in the `git checkout` command.
+
 If you replaced the link with a regular file on purpose, Git may still have it
 recorded as a link. Record it again as a file, from the addon's folder:
 

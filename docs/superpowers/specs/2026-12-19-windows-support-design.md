@@ -203,6 +203,11 @@ stops with a manifest error (exit 3) naming the file and explaining how to enabl
 check it out again. A link the author deliberately replaced with real content is accepted. If Git
 is missing or the folder is not in a repository, the check is skipped with a warning.
 
+A rename that changes only case can leave the index with another spelling of a file or folder,
+including the addon folder. The listing therefore covers the whole repository, and an entry with no
+exact match is compared with the file its path opens. The error gives both spellings, because
+`git checkout` accepts only the recorded one.
+
 Content that cannot be a link target, because it is empty, is over 4096 bytes, or contains a zero
 byte, is accepted too. With `core.symlinks=false`, Git keeps the symlink mode when an author stages a real
 file over a link, so the content can match the index without being a placeholder. Git does not

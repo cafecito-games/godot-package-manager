@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/cafecito-games/godot-package-manager/internal/gitcommand"
@@ -40,16 +42,25 @@ func checkSymlinkCheckout(tree *addonTree) (warning string, err error) {
 	if len(placeholders) == 0 {
 		return "", nil
 	}
+	descriptions := make([]string, 0, len(placeholders))
+	for _, found := range placeholders {
+		descriptions = append(descriptions, found.describe())
+	}
 	return "", manifestErrorf(
-		"git records %s in %s as a symbolic link, but checked it out as a plain file holding the link's target, so the archive would be wrong; turn on Developer Mode in the Windows settings, run `git config core.symlinks true` in the repository, then in that folder delete each such file and restore it with `git checkout -- <file>`",
-		describePaths(placeholders), tree.path,
+		"git recorded %s in %s as a symbolic link, but checked it out as a plain file holding the link's target, so the archive would be wrong; turn on Developer Mode in the Windows settings, run `git config core.symlinks true` in the repository, then in that folder delete each such file and restore it with `git checkout -- <file>`, using the recorded spelling if it differs",
+		joinDescriptions(descriptions), tree.path,
 	)
 }
 
-// indexEntries returns what git's index records beneath directory, with paths
-// relative to it. Its error completes a sentence that begins with "because".
+// indexEntries returns what the index of directory's repository records, with
+// paths relative to directory. Its error completes a sentence that begins with
+// "because".
+//
+// The ":/" pathspec lists the whole repository. Git compares paths with case, so
+// listing only directory would return nothing if the index spells it
+// differently, which a rename that changes only case leaves behind.
 func indexEntries(directory string) ([]gitcommand.IndexEntry, error) {
-	listing, err := gitcommand.Command(context.Background(), directory, "ls-files", "-s", "-z").Output()
+	listing, err := gitcommand.Command(context.Background(), directory, "ls-files", "-s", "-z", "--", ":/").Output()
 	if errors.Is(err, exec.ErrNotFound) {
 		return nil, errors.New("git was not found")
 	}
@@ -63,33 +74,80 @@ func indexEntries(directory string) ([]gitcommand.IndexEntry, error) {
 	return gitcommand.ParseIndexEntries(listing)
 }
 
-// placeholderSymlinks returns the paths recorded as symlinks whose file on disk
-// is a regular file still holding the recorded target.
+// placeholder is a file git wrote in place of a symlink.
+type placeholder struct {
+	// path is the file's path on disk, relative to the addon root.
+	path string
+
+	// recordedPath is git's spelling of the same path, relative to the addon
+	// root. It can differ from path in letter case.
+	recordedPath string
+}
+
+// describe names the file for a diagnostic. It includes git's own spelling when
+// that differs, because git finds the entry by no other.
+func (file placeholder) describe() string {
+	if file.path == file.recordedPath {
+		return fmt.Sprintf("%q", file.path)
+	}
+	return fmt.Sprintf("%q (recorded as %q)", file.path, file.recordedPath)
+}
+
+// placeholderSymlinks returns the files recorded as symlinks that are regular
+// files on disk still holding the recorded target.
 //
 // A path the tree does not hold was deleted or became a folder, and has nothing
 // to be wrong. During an unresolved merge a path is recorded once per side, and
 // the file may hold any side's target.
-func placeholderSymlinks(tree *addonTree, entries []gitcommand.IndexEntry) ([]string, error) {
-	var placeholders []string
+func placeholderSymlinks(tree *addonTree, entries []gitcommand.IndexEntry) ([]placeholder, error) {
+	var placeholders []placeholder
 	found := map[string]bool{}
 	for _, entry := range entries {
-		if entry.Mode != gitcommand.SymlinkMode || found[entry.Path] {
+		if entry.Mode != gitcommand.SymlinkMode {
 			continue
 		}
-		position, walked := tree.positions[entry.Path]
-		if !walked || tree.files[position].isSymlink {
+		relativePath, walked := walkedPathOf(tree, entry.Path)
+		if !walked || found[relativePath] || tree.files[tree.positions[relativePath]].isSymlink {
 			continue
 		}
-		isPlaceholder, err := holdsLinkTarget(tree.sourceAt(entry.Path), entry.ObjectID)
+		isPlaceholder, err := holdsLinkTarget(tree.sourceAt(relativePath), entry.ObjectID)
 		if err != nil {
 			return nil, err
 		}
 		if isPlaceholder {
-			found[entry.Path] = true
-			placeholders = append(placeholders, entry.Path)
+			found[relativePath] = true
+			placeholders = append(placeholders, placeholder{path: relativePath, recordedPath: entry.Path})
 		}
 	}
 	return placeholders, nil
+}
+
+// walkedPathOf returns the walked file that an index entry names.
+//
+// A rename that changes only case can leave the index with the old spelling of a
+// file, of a folder, or of the addon root itself, which then appears here as
+// "../Addon/file". Such an entry matches only if the filesystem opens the walked
+// file under the recorded spelling, so on a case-sensitive one a different file
+// is never mistaken for it.
+func walkedPathOf(tree *addonTree, indexPath string) (string, bool) {
+	if _, walked := tree.positions[indexPath]; walked {
+		return indexPath, true
+	}
+	recorded := filepath.Join(tree.path, filepath.FromSlash(indexPath))
+	recordedInfo, err := os.Lstat(recorded)
+	if err != nil {
+		return "", false
+	}
+	for _, file := range tree.files {
+		if !strings.EqualFold(tree.describe(file.relativePath), recorded) {
+			continue
+		}
+		info, err := tree.root.Lstat(file.relativePath)
+		if err == nil && os.SameFile(info, recordedInfo) {
+			return file.relativePath, true
+		}
+	}
+	return "", false
 }
 
 // holdsLinkTarget reports whether a file's content is the link target recorded

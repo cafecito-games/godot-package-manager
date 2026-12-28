@@ -3,6 +3,7 @@ package packager
 import (
 	"fmt"
 	"os"
+	slashpath "path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ func initializeRepository(t *testing.T, root, objectFormat string) {
 func recordInIndex(t *testing.T, root, mode string, stage int, path, content string) {
 	t.Helper()
 	objectID := runGit(t, root, content, "hash-object", "-w", "--no-filters", "--stdin")
-	runGit(t, root, fmt.Sprintf("%s %s %d\taddons/addon/%s\n", mode, objectID, stage, path),
+	runGit(t, root, fmt.Sprintf("%s %s %d\t%s\n", mode, objectID, stage, slashpath.Join("addons/addon", path)),
 		"update-index", "--index-info")
 }
 
@@ -66,6 +67,46 @@ func TestPackageRejectsASymlinkCheckedOutAsAPlainFile(t *testing.T) {
 			require.NoDirExists(t, filepath.Join(root, "dist"))
 		})
 	}
+}
+
+func TestPackageFindsPlaceholdersRecordedInADifferentCase(t *testing.T) {
+	for _, recorded := range []string{"bin/Current", "Bin/current", "../Addon/bin/current", "../../Addons/ADDON/Bin/CURRENT"} {
+		t.Run(recorded, func(t *testing.T) {
+			packageAsOnWindows(t, true)
+			root := writeRepository(t, noExecutables, map[string]string{
+				"bin/current": "library",
+				"bin/library": "library",
+			})
+			initializeRepository(t, root, "sha1")
+			recordInIndex(t, root, gitcommand.SymlinkMode, 0, recorded, "library")
+
+			_, err := Package(Options{Directory: root})
+			if !testsupport.IgnoresFileNameCase(t, root) {
+				require.NoError(t, err, "a file whose name differs by case is another file")
+				return
+			}
+			require.Equal(t, output.ExitManifest, output.CodeFor(err))
+			// Git finds only the recorded spelling when asked to restore the file.
+			require.ErrorContains(t, err, fmt.Sprintf(`"bin/current" (recorded as %q)`, recorded))
+		})
+	}
+}
+
+func TestPackageIgnoresAnotherFileWhoseNameDiffersByCase(t *testing.T) {
+	packageAsOnWindows(t, true)
+	root := writeRepository(t, noExecutables, map[string]string{"current": "library"})
+	if testsupport.IgnoresFileNameCase(t, root) {
+		t.Skip("this filesystem cannot hold two names that differ by case")
+	}
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "addons", "Addon"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "addons", "Addon", "current"), []byte("library"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "addons", "addon", "Current"), []byte("content"), 0o644))
+	initializeRepository(t, root, "sha1")
+	recordInIndex(t, root, gitcommand.SymlinkMode, 0, "Current", "library")
+	recordInIndex(t, root, gitcommand.SymlinkMode, 0, "../Addon/current", "library")
+
+	_, err := Package(Options{Directory: root})
+	require.NoError(t, err)
 }
 
 func TestPackageDoesNotCheckSymlinksOnOtherHosts(t *testing.T) {

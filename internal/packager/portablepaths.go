@@ -63,9 +63,14 @@ func describePaths(paths []string) string {
 	for _, filePath := range paths {
 		quoted = append(quoted, fmt.Sprintf("%q", filePath))
 	}
-	if len(quoted) == 1 {
-		return quoted[0]
+	return joinDescriptions(quoted)
+}
+
+// joinDescriptions joins one or more descriptions into a list for a sentence.
+func joinDescriptions(descriptions []string) string {
+	last := len(descriptions) - 1
+	if last == 0 {
+		return descriptions[0]
 	}
-	last := len(quoted) - 1
-	return strings.Join(quoted[:last], ", ") + " and " + quoted[last]
+	return strings.Join(descriptions[:last], ", ") + " and " + descriptions[last]
 }
