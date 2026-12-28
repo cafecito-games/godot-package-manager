@@ -294,8 +294,7 @@ func (g *extractGuard) finalize(dir string) error {
 }
 
 func unsupportedArchiveSymlinkError(fallbackName string, err error) error {
-	var symlinkErr *symlink.Error
-	if errors.As(err, &symlinkErr) {
+	if symlinkErr, ok := errors.AsType[*symlink.Error](err); ok {
 		name := symlinkErr.Path
 		if fallbackName != "" {
 			name = fallbackName

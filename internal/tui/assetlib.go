@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/cafecito-games/godot-package-manager/internal/assetlib"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/cafecito-games/godot-package-manager/internal/assetlib"
 )
 
 // AssetLibSearchFunc searches AssetLib for the interactive browser.
@@ -743,10 +744,7 @@ func centerWindow(selectedIdx, total, maxVisible int) (int, int) {
 	if maxVisible >= total {
 		return 0, total
 	}
-	start := selectedIdx - maxVisible/2
-	if start < 0 {
-		start = 0
-	}
+	start := max(selectedIdx-maxVisible/2, 0)
 	if start+maxVisible > total {
 		start = total - maxVisible
 	}
@@ -952,10 +950,7 @@ func (m assetLibModel) resultRangeLabel(start, end int) string {
 
 func (m assetLibModel) truncateChipLabel(label string) string {
 	const chipOuterWidth = 5
-	width := m.frameWidth() - chipOuterWidth
-	if width < assetLibMinContentWidth {
-		width = assetLibMinContentWidth
-	}
+	width := max(m.frameWidth()-chipOuterWidth, assetLibMinContentWidth)
 	return truncatePlain(label, width)
 }
 

@@ -177,7 +177,7 @@ func requireNoSymlinkBetween(cleanRoot, cleanTarget, rawSourcePath string) error
 		return nil
 	}
 	traversed := cleanRoot
-	for _, component := range strings.Split(relative, string(os.PathSeparator)) {
+	for component := range strings.SplitSeq(relative, string(os.PathSeparator)) {
 		traversed = filepath.Join(traversed, component)
 		info, err := os.Lstat(traversed)
 		if err != nil {
@@ -269,8 +269,7 @@ func copyTree(source, destination string, excludeDirs []string) error {
 }
 
 func unsupportedSourceSymlinkError(fallbackName string, err error) error {
-	var symlinkErr *symlink.Error
-	if errors.As(err, &symlinkErr) {
+	if symlinkErr, ok := errors.AsType[*symlink.Error](err); ok {
 		name := symlinkErr.Path
 		if name == "" {
 			name = fallbackName
@@ -283,8 +282,7 @@ func unsupportedSourceSymlinkError(fallbackName string, err error) error {
 }
 
 func wrapInstallError(err error) error {
-	var installErr *output.InstallError
-	if errors.As(err, &installErr) {
+	if _, ok := errors.AsType[*output.InstallError](err); ok {
 		return err
 	}
 	return &output.InstallError{Err: err}

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/cafecito-games/godot-package-manager/internal/installer"
@@ -245,8 +244,7 @@ func (r *Runner) loadState() (*manifest.State, error) {
 		return &manifest.State{Addons: map[string]manifest.StateEntry{}}, nil
 	}
 	state, err := manifest.LoadState(r.StatePath)
-	var corrupt *manifest.CorruptStateError
-	if errors.As(err, &corrupt) {
+	if corrupt, ok := errors.AsType[*manifest.CorruptStateError](err); ok {
 		r.diagnosef("%v\n", corrupt)
 		return state, nil
 	}
@@ -491,7 +489,7 @@ func stateEntryFor(
 	for _, id := range fetched.InstalledSlices {
 		installed = append(installed, id.String())
 	}
-	sort.Strings(installed)
+	slices.Sort(installed)
 	manifestVersion := manifest.CurrentFileManifestVersion
 	if len(installedSymlinks) > 0 {
 		manifestVersion = manifest.SymlinkFileManifestVersion
@@ -564,8 +562,8 @@ func installedTreeManifest(root string) ([]string, []string, error) {
 	if _, err := symlinkTree.Validate(); err != nil {
 		return nil, nil, err
 	}
-	sort.Strings(files)
-	sort.Strings(symlinks)
+	slices.Sort(files)
+	slices.Sort(symlinks)
 	return files, symlinks, nil
 }
 
@@ -678,7 +676,7 @@ func noInteriorSymlink(root, relative string) bool {
 		return true
 	}
 	traversed := root
-	for _, component := range strings.Split(parent, string(os.PathSeparator)) {
+	for component := range strings.SplitSeq(parent, string(os.PathSeparator)) {
 		traversed = filepath.Join(traversed, component)
 		info, err := os.Lstat(traversed)
 		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
@@ -825,7 +823,7 @@ func keysAbsentFrom[Value any](subject, other map[string]Value) []string {
 			absent = append(absent, key)
 		}
 	}
-	sort.Strings(absent)
+	slices.Sort(absent)
 	return absent
 }
 
@@ -833,13 +831,8 @@ func keysAbsentFrom[Value any](subject, other map[string]Value) []string {
 // all addons.
 func selectAddons(addonManifest *manifest.Manifest, names []string) []manifest.AddonSpec {
 	if len(names) == 0 {
-		sortedNames := make([]string, 0, len(addonManifest.Addons))
-		for name := range addonManifest.Addons {
-			sortedNames = append(sortedNames, name)
-		}
-		sort.Strings(sortedNames)
-		out := make([]manifest.AddonSpec, 0, len(sortedNames))
-		for _, name := range sortedNames {
+		out := make([]manifest.AddonSpec, 0, len(addonManifest.Addons))
+		for _, name := range slices.Sorted(maps.Keys(addonManifest.Addons)) {
 			out = append(out, addonManifest.Addons[name])
 		}
 		return out

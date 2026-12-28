@@ -24,6 +24,9 @@ gpm --json assetlib search dialogue --godot-version 4.2
 - `list`
 - `package`
 
+Commands that report a list always emit an array, so a run with nothing to report
+prints `[]`.
+
 ## Add, Install, And Update
 
 Successful install operations emit one result per installed addon:

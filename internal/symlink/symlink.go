@@ -116,7 +116,7 @@ func ValidateRelativeTarget(linkPath, target string) error {
 		return &Error{Path: cleanedPath, Target: target, Reason: err.Error()}
 	}
 	currentDirectory := parentComponents(cleanedPath)
-	for _, component := range strings.Split(target, "/") {
+	for component := range strings.SplitSeq(target, "/") {
 		switch component {
 		case "", ".":
 			continue

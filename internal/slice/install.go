@@ -73,7 +73,11 @@ func RebaseEntries(
 		return ExtensionEntries{}, fetchErrorf(
 			"re-rooting the %s entries of slice %q: installed %s", extensionSuffix, id, err)
 	}
-	roots := addonRoots{published: published, installed: installed}
+	context := rebaseContext{
+		id:            id,
+		extensionPath: extensionPath,
+		roots:         addonRoots{published: published, installed: installed},
+	}
 
 	rebased := ExtensionEntries{}
 	// One re-rooter per partitioned section, each binding that section's table
@@ -83,8 +87,7 @@ func RebaseEntries(
 	// re-rooter here is reported rather than installed unchecked.
 	rebasers := map[ExtensionSection]func() error{
 		SectionLibraries: func() error {
-			table, err := rebaseTable(id, extensionPath, SectionLibraries, roots, entries.Libraries,
-				rebaseContext.rebasePath)
+			table, err := context.rebaseTable(SectionLibraries, entries.Libraries, rebaseContext.rebasePath)
 			if err != nil {
 				return err
 			}
@@ -92,8 +95,8 @@ func RebaseEntries(
 			return nil
 		},
 		SectionDependencies: func() error {
-			table, err := rebaseTable(id, extensionPath, SectionDependencies, roots, entries.Dependencies,
-				rebaseDependencyTargets)
+			table, err := context.rebaseTable(SectionDependencies, entries.Dependencies,
+				rebaseContext.rebaseDependencyTargets)
 			if err != nil {
 				return err
 			}
@@ -171,10 +174,7 @@ func (context rebaseContext) wrap(err error) error {
 // export destinations they map to are relative to the export directory and are
 // carried through untouched. Paths are visited in ascending order, so a
 // Dictionary with several problems always reports the same one.
-func rebaseDependencyTargets(
-	context rebaseContext,
-	targets ExtensionDependencyTargets,
-) (ExtensionDependencyTargets, error) {
+func (context rebaseContext) rebaseDependencyTargets(targets ExtensionDependencyTargets) (ExtensionDependencyTargets, error) {
 	rebased := make(ExtensionDependencyTargets, len(targets))
 	for _, path := range sortedKeys(targets) {
 		rebasedPath, err := context.rebasePath(path)
@@ -189,23 +189,20 @@ func rebaseDependencyTargets(
 // rebaseTable re-roots one slice's entries for one section. Entries are visited
 // in ascending key order, so an entry table with several problems always reports
 // the same one. A nil table stays nil, which is how an absent section stays
-// absent rather than becoming a declared-but-empty one.
-func rebaseTable[Value any](
-	id SliceID,
-	extensionPath string,
+// absent rather than becoming a declared-but-empty one. The receiver is a value,
+// so narrowing it to one section and entry here never reaches the caller's copy.
+func (context rebaseContext) rebaseTable[Value any](
 	section ExtensionSection,
-	roots addonRoots,
 	table ExtensionEntryTable[Value],
 	rebaseValue func(rebaseContext, Value) (Value, error),
 ) (ExtensionEntryTable[Value], error) {
 	if table == nil {
 		return nil, nil
 	}
+	context.section = section
 	rebased := make(ExtensionEntryTable[Value], len(table))
 	for _, entryKey := range sortedKeys(table) {
-		context := rebaseContext{
-			id: id, section: section, extensionPath: extensionPath, entryKey: entryKey, roots: roots,
-		}
+		context.entryKey = entryKey
 		value, err := rebaseValue(context, table[entryKey])
 		if err != nil {
 			return nil, err

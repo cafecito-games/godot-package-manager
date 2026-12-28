@@ -8,11 +8,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/cafecito-games/godot-package-manager/internal/assetlib"
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/source"
 	"github.com/cafecito-games/godot-package-manager/internal/tui"
-	"github.com/stretchr/testify/require"
 )
 
 type fakeAssetLibClient struct {
@@ -235,7 +236,7 @@ func TestAssetLibAddWritesArchiveSpecAndInstalls(t *testing.T) {
 		get: func(_ context.Context, id string) (assetlib.AssetDetail, error) {
 			require.Equal(t, "2598", id)
 			return assetlib.AssetDetail{
-				AssetSummary: assetlib.AssetSummary{AssetID: "2598", Title: "Dialogue Engine", VersionString: "1.6.0"},
+				AssetID: "2598", Title: "Dialogue Engine", VersionString: "1.6.0",
 				Type:         "addon",
 				DownloadURL:  "https://example.com/dialogue.zip",
 				DownloadHash: hash,
@@ -279,9 +280,9 @@ func TestAssetLibAddRejectsZeroAssetID(t *testing.T) {
 
 func TestAssetLibSpecRejectsUnsupportedDownloadURLScheme(t *testing.T) {
 	_, err := assetLibSpecFromDetail(assetlib.AssetDetail{
-		AssetSummary: assetlib.AssetSummary{AssetID: "2598", Title: "Dialogue Engine"},
-		Type:         "addon",
-		DownloadURL:  "ftp://example.com/dialogue.zip",
+		AssetID: "2598", Title: "Dialogue Engine",
+		Type:        "addon",
+		DownloadURL: "ftp://example.com/dialogue.zip",
 	}, &assetLibFlags{})
 
 	require.Error(t, err)
@@ -292,7 +293,7 @@ func TestAssetLibSpecRejectsUnsupportedDownloadURLScheme(t *testing.T) {
 
 func TestAssetLibSpecIgnoresUnsupportedDownloadHash(t *testing.T) {
 	spec, err := assetLibSpecFromDetail(assetlib.AssetDetail{
-		AssetSummary: assetlib.AssetSummary{AssetID: "2598", Title: "Dialogue Engine"},
+		AssetID: "2598", Title: "Dialogue Engine",
 		Type:         "addon",
 		DownloadURL:  "https://example.com/dialogue.zip",
 		DownloadHash: "not-a-sha256",
@@ -309,9 +310,9 @@ func TestAssetLibAddRejectsDuplicateDerivedName(t *testing.T) {
 	testAssetLibClient = fakeAssetLibClient{
 		get: func(context.Context, string) (assetlib.AssetDetail, error) {
 			return assetlib.AssetDetail{
-				AssetSummary: assetlib.AssetSummary{AssetID: "2598", Title: "Dialogue Engine"},
-				Type:         "addon",
-				DownloadURL:  "https://example.com/dialogue.zip",
+				AssetID: "2598", Title: "Dialogue Engine",
+				Type:        "addon",
+				DownloadURL: "https://example.com/dialogue.zip",
 			}, nil
 		},
 	}
@@ -333,9 +334,9 @@ func TestAssetLibAddRollsBackManifestOnInstallFailure(t *testing.T) {
 	testAssetLibClient = fakeAssetLibClient{
 		get: func(context.Context, string) (assetlib.AssetDetail, error) {
 			return assetlib.AssetDetail{
-				AssetSummary: assetlib.AssetSummary{AssetID: "2598", Title: "Dialogue Engine"},
-				Type:         "addon",
-				DownloadURL:  "https://example.com/dialogue.zip",
+				AssetID: "2598", Title: "Dialogue Engine",
+				Type:        "addon",
+				DownloadURL: "https://example.com/dialogue.zip",
 			}, nil
 		},
 	}

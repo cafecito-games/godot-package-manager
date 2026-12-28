@@ -1,8 +1,8 @@
 package packager
 
 import (
+	"maps"
 	"slices"
-	"sort"
 
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
 )
@@ -116,9 +116,7 @@ func newFanOutPlan(partitioned, declared []slice.SliceID) fanOutPlan {
 			// invented for it.
 			continue
 		}
-		sorted := append([]slice.SliceID(nil), targets...)
-		sort.Slice(sorted, func(left, right int) bool { return sorted[left].String() < sorted[right].String() })
-		plan.replacements[slice.SliceID{Platform: platform}] = sorted
+		plan.replacements[slice.SliceID{Platform: platform}] = slices.SortedFunc(slices.Values(targets), slice.SliceID.Compare)
 	}
 	return plan
 }
@@ -143,14 +141,7 @@ func (plan fanOutPlan) targetsOf(id slice.SliceID) []slice.SliceID {
 // suppressedPlatforms returns the suppressed generic slice IDs in ascending
 // order, for diagnostics that must name them deterministically.
 func (plan fanOutPlan) suppressedPlatforms() []slice.SliceID {
-	suppressed := make([]slice.SliceID, 0, len(plan.replacements))
-	for id := range plan.replacements {
-		suppressed = append(suppressed, id)
-	}
-	sort.Slice(suppressed, func(left, right int) bool {
-		return suppressed[left].String() < suppressed[right].String()
-	})
-	return suppressed
+	return sortedSliceIDs(plan.replacements)
 }
 
 // applyTo rewrites partitioned per-slice .gdextension entries into the entries
@@ -190,24 +181,30 @@ func mergeExtensionEntries(
 	target slice.SliceID,
 	extensionPath string,
 ) (slice.ExtensionEntries, error) {
-	libraries, err := mergeEntryTable(into.Libraries, from.Libraries, target, extensionPath, slice.SectionLibraries)
+	destination := entryDestination{id: target, extensionPath: extensionPath}
+	libraries, err := destination.merge(slice.SectionLibraries, into.Libraries, from.Libraries)
 	if err != nil {
 		return slice.ExtensionEntries{}, err
 	}
-	dependencies, err := mergeEntryTable(into.Dependencies, from.Dependencies, target, extensionPath, slice.SectionDependencies)
+	dependencies, err := destination.merge(slice.SectionDependencies, into.Dependencies, from.Dependencies)
 	if err != nil {
 		return slice.ExtensionEntries{}, err
 	}
 	return slice.ExtensionEntries{Libraries: libraries, Dependencies: dependencies}, nil
 }
 
-// mergeEntryTable merges one section's entries, keeping a nil table nil so the
-// index writer still omits an absent section.
-func mergeEntryTable[Value any](
-	into, from slice.ExtensionEntryTable[Value],
-	target slice.SliceID,
-	extensionPath string,
+// entryDestination names the .gdextension of one published slice that entries are
+// merged into, which is what a collision is reported against.
+type entryDestination struct {
+	id            slice.SliceID
+	extensionPath string
+}
+
+// merge merges one section's entries, keeping a nil table nil so the index
+// writer still omits an absent section.
+func (destination entryDestination) merge[Value any](
 	section slice.ExtensionSection,
+	into, from slice.ExtensionEntryTable[Value],
 ) (slice.ExtensionEntryTable[Value], error) {
 	if len(from) == 0 {
 		return into, nil
@@ -220,7 +217,7 @@ func mergeEntryTable[Value any](
 		if _, duplicate := merged[key]; duplicate {
 			return nil, manifestErrorf(
 				"slice %q would declare [%s] key %q of %q twice; a generic entry and an architecture-specific one cannot share a key",
-				target, section, key, extensionPath,
+				destination.id, section, key, destination.extensionPath,
 			)
 		}
 		merged[key] = from[key]
@@ -230,10 +227,5 @@ func mergeEntryTable[Value any](
 
 // sortedSliceIDs returns a slice-keyed map's keys in ascending tag order.
 func sortedSliceIDs[Value any](table map[slice.SliceID]Value) []slice.SliceID {
-	ids := make([]slice.SliceID, 0, len(table))
-	for id := range table {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(left, right int) bool { return ids[left].String() < ids[right].String() })
-	return ids
+	return slices.SortedFunc(maps.Keys(table), slice.SliceID.Compare)
 }

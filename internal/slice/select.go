@@ -1,6 +1,7 @@
 package slice
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -105,11 +106,7 @@ func SelectSlices(declared []string, host Host, published []SliceID, mode Select
 // sortedSliceIDs orders a needed set deterministically: core first, because it is
 // always present and always extracted first, then the rest by their tag.
 func sortedSliceIDs(set map[SliceID]struct{}) []SliceID {
-	ordered := make([]SliceID, 0, len(set))
-	for id := range set {
-		ordered = append(ordered, id)
-	}
-	slices.SortFunc(ordered, func(left, right SliceID) int {
+	return slices.SortedFunc(maps.Keys(set), func(left, right SliceID) int {
 		switch {
 		case left.IsCore() && right.IsCore():
 			return 0
@@ -118,10 +115,9 @@ func sortedSliceIDs(set map[SliceID]struct{}) []SliceID {
 		case right.IsCore():
 			return 1
 		default:
-			return strings.Compare(left.String(), right.String())
+			return left.Compare(right)
 		}
 	})
-	return ordered
 }
 
 // describeSliceIDs renders a published set for an error message in the same

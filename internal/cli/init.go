@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/project"
-	"github.com/spf13/cobra"
 )
 
 const starterManifest = `# Godot addon manifest managed by gpm.
@@ -94,7 +95,7 @@ func ignoreStateFile(dir string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return &output.ManifestError{Err: fmt.Errorf("reading %s: %w", gitignorePath, err)}
 	}
-	for _, line := range strings.Split(string(existing), "\n") {
+	for line := range strings.SplitSeq(string(existing), "\n") {
 		if strings.TrimSpace(line) == project.StateFileName {
 			return nil
 		}

@@ -3,12 +3,14 @@ package manifest
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/cafecito-games/godot-package-manager/internal/atomicfile"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 )
 
@@ -130,29 +132,12 @@ func LoadState(path string) (*State, error) {
 // sorted in the encoded output so repeated runs produce no diff; the receiver is
 // left untouched.
 func (state *State) Save(path string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".gpm-state-*.tmp")
+	normalized := state.sorted()
+	err := atomicfile.Write(path, ".gpm-state-*.tmp", func(writer io.Writer) error {
+		return toml.NewEncoder(writer).Encode(normalized)
+	})
 	if err != nil {
-		return &output.ManifestError{Err: fmt.Errorf("creating temp state file: %w", err)}
-	}
-	tmpName := tmp.Name()
-
-	if err := toml.NewEncoder(tmp).Encode(state.sorted()); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("encoding state file %s: %w", path, err)}
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("syncing state file %s: %w", path, err)}
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("closing state file %s: %w", path, err)}
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return &output.ManifestError{Err: fmt.Errorf("installing state file %s: %w", path, err)}
+		return &output.ManifestError{Err: fmt.Errorf("saving state file %s: %w", path, err)}
 	}
 	return nil
 }

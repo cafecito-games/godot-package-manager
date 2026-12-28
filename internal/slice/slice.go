@@ -98,6 +98,11 @@ func (id SliceID) String() string {
 	return id.Platform + componentSeparator + id.Architecture
 }
 
+// Compare orders slice IDs by their canonical tag form. It is the order a
+// published or reported set is written in; a selection additionally puts core
+// first, because core is extracted first.
+func (id SliceID) Compare(other SliceID) int { return strings.Compare(id.String(), other.String()) }
+
 // ParseDeclaredPlatform parses one entry of a manifest platforms list. It
 // rejects the literal "core", which is implicit in every needed slice set and
 // therefore may not be declared.

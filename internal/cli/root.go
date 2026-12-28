@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,9 +9,10 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/spf13/cobra"
+
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/source"
-	"github.com/spf13/cobra"
 )
 
 // limitsFor builds source.Limits from the shared CLI options.
@@ -97,12 +97,7 @@ func Execute(args []string, stdout, stderr io.Writer) output.ExitCode {
 	if err := cmd.ExecuteContext(ctx); err != nil {
 		code := codeForError(err)
 		if opts.JSON {
-			encoder := json.NewEncoder(stdout)
-			encoder.SetIndent("", "  ")
-			_ = encoder.Encode(map[string]any{
-				"error": err.Error(),
-				"code":  code,
-			})
+			_ = output.RenderError(stdout, err, code)
 		} else {
 			_, _ = fmt.Fprintf(stderr, "gpm: %v\n", err)
 		}
@@ -112,8 +107,7 @@ func Execute(args []string, stdout, stderr io.Writer) output.ExitCode {
 }
 
 func codeForError(err error) output.ExitCode {
-	var usageErr *UsageError
-	if errors.As(err, &usageErr) {
+	if _, ok := errors.AsType[*UsageError](err); ok {
 		return output.ExitUsage
 	}
 	return output.CodeFor(err)

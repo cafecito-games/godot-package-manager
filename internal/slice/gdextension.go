@@ -3,8 +3,8 @@ package slice
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/cafecito-games/gdparser/configfile"
@@ -136,53 +136,58 @@ func PartitionExtension(content []byte, addonRoot, extensionPath string) ([]byte
 		return nil, nil, manifestErrorf("partitioning .gdextension: %s", err)
 	}
 
-	removed := map[SliceID]ExtensionEntries{}
+	partition := extensionPartition{file: file, location: location, removed: map[SliceID]ExtensionEntries{}}
 	// One partitioner per partitioned section, each binding that section's value
 	// reader and the ExtensionEntries field that holds it. The structural work is
-	// shared and lives in partitionSection; only the leaf type differs, and a Go
-	// method cannot be generic, so the binding is a closure per section. They are
-	// keyed by section and run in PartitionedSections order, so a section added
-	// to the vocabulary without a partitioner here is reported rather than
-	// carried silently into the core body.
+	// shared and lives in extensionPartition.section; only the leaf type differs.
+	// They are keyed by section and run in PartitionedSections order, so a
+	// section added to the vocabulary without a partitioner here is reported
+	// rather than carried silently into the core body.
 	partitioners := map[ExtensionSection]func() error{
 		SectionLibraries: func() error {
-			return partitionSection(file, location, removed, SectionLibraries, extensionLibraryValueOf,
+			return partition.section(SectionLibraries, extensionLibraryValueOf,
 				func(entries *ExtensionEntries) *ExtensionEntryTable[string] { return &entries.Libraries })
 		},
 		SectionDependencies: func() error {
-			return partitionSection(file, location, removed, SectionDependencies, extensionDependencyTargetsOf,
+			return partition.section(SectionDependencies, extensionDependencyTargetsOf,
 				func(entries *ExtensionEntries) *ExtensionEntryTable[ExtensionDependencyTargets] {
 					return &entries.Dependencies
 				})
 		},
 	}
 	for _, section := range PartitionedSections() {
-		partition, declared := partitioners[section]
+		partitionSection, declared := partitioners[section]
 		if !declared {
 			return nil, nil, manifestErrorf(
 				"partitioning .gdextension: section [%s] is not partitioned by this gpm", section,
 			)
 		}
-		if err := partition(); err != nil {
+		if err := partitionSection(); err != nil {
 			return nil, nil, err
 		}
 	}
-	return []byte(configfile.Format(file)), removed, nil
+	return []byte(configfile.Format(file)), partition.removed, nil
 }
 
-// partitionSection moves one section's platform-tagged entries out of the
-// document and into removed, leaving the section's comments behind. readValue is
+// extensionPartition is one .gdextension document being split: the document
+// itself, the frame its values are read against, and the entries taken out of it
+// so far.
+type extensionPartition struct {
+	file     *ast.File
+	location extensionLocation
+	removed  map[SliceID]ExtensionEntries
+}
+
+// section moves one section's platform-tagged entries out of the document and
+// into removed, leaving the section's comments behind. readValue is
 // the section's own value reader; tableOf names the ExtensionEntries field the
 // values are stored in.
-func partitionSection[Value any](
-	file *ast.File,
-	location extensionLocation,
-	removed map[SliceID]ExtensionEntries,
+func (partition extensionPartition) section[Value any](
 	section ExtensionSection,
 	readValue func(extensionLocation, *ast.Assignment) (Value, error),
 	tableOf func(*ExtensionEntries) *ExtensionEntryTable[Value],
 ) error {
-	block := sectionNamed(file, section)
+	block := sectionNamed(partition.file, section)
 	if block == nil {
 		return nil
 	}
@@ -208,7 +213,7 @@ func partitionSection[Value any](
 			kept = append(kept, statement)
 			continue
 		}
-		owner, value, err := partitionedEntry(location, assignment, readValue)
+		owner, value, err := partition.location.readEntry(assignment, readValue)
 		if err != nil {
 			return manifestErrorf("partitioning .gdextension [%s]: %s", section, err)
 		}
@@ -220,13 +225,13 @@ func partitionSection[Value any](
 		}
 		seen[assignment.Key] = struct{}{}
 
-		entries := removed[owner]
+		entries := partition.removed[owner]
 		table := tableOf(&entries)
 		if *table == nil {
 			*table = ExtensionEntryTable[Value]{}
 		}
 		(*table)[assignment.Key] = value
-		removed[owner] = entries
+		partition.removed[owner] = entries
 	}
 	block.Statements = kept
 	return nil
@@ -273,10 +278,13 @@ func ReassembleExtension(core []byte, entries map[SliceID]ExtensionEntries, sele
 		}
 	}
 
-	filled := map[ExtensionSection][]*ast.Assignment{}
-	owners := map[ExtensionSection]map[string]entryOwner{}
+	reassembly := extensionReassembly{
+		file:   file,
+		filled: map[ExtensionSection][]*ast.Assignment{},
+		owners: map[ExtensionSection]map[string]entryOwner{},
+	}
 	for _, section := range PartitionedSections() {
-		owners[section] = map[string]entryOwner{}
+		reassembly.owners[section] = map[string]entryOwner{}
 	}
 
 	for _, id := range deduplicatedSliceIDs(selected) {
@@ -306,12 +314,10 @@ func ReassembleExtension(core []byte, entries map[SliceID]ExtensionEntries, sele
 		// reported rather than dropped from the installed file.
 		reassemblers := map[ExtensionSection]func() error{
 			SectionLibraries: func() error {
-				return reassembleSection(file, filled, owners, SectionLibraries, id,
-					sliceEntries.Libraries, libraryExpressionOf)
+				return reassembly.section(SectionLibraries, id, sliceEntries.Libraries, libraryExpressionOf)
 			},
 			SectionDependencies: func() error {
-				return reassembleSection(file, filled, owners, SectionDependencies, id,
-					sliceEntries.Dependencies, dependencyTargetsExpressionOf)
+				return reassembly.section(SectionDependencies, id, sliceEntries.Dependencies, dependencyTargetsExpressionOf)
 			},
 		}
 		for _, section := range PartitionedSections() {
@@ -328,8 +334,8 @@ func ReassembleExtension(core []byte, entries map[SliceID]ExtensionEntries, sele
 	}
 
 	for _, section := range PartitionedSections() {
-		assignments := filled[section]
-		sort.Slice(assignments, func(left, right int) bool { return assignments[left].Key < assignments[right].Key })
+		assignments := reassembly.filled[section]
+		slices.SortFunc(assignments, func(left, right *ast.Assignment) int { return strings.Compare(left.Key, right.Key) })
 		block := sectionNamed(file, section)
 		for _, assignment := range assignments {
 			block.Statements = append(block.Statements, assignment)
@@ -338,32 +344,35 @@ func ReassembleExtension(core []byte, entries map[SliceID]ExtensionEntries, sele
 	return []byte(configfile.Format(file)), nil
 }
 
-// reassembleSection validates one slice's entries for one section, in ascending
+// extensionReassembly is one .gdextension document being rebuilt: the core body,
+// the entries placed into each section so far, and which slice declared each of
+// them.
+type extensionReassembly struct {
+	file   *ast.File
+	filled map[ExtensionSection][]*ast.Assignment
+	owners map[ExtensionSection]map[string]entryOwner
+}
+
+// section validates one slice's entries for one section, in ascending
 // key order, and places them in the section they belong to.
-func reassembleSection[Value any](
-	file *ast.File,
-	filled map[ExtensionSection][]*ast.Assignment,
-	owners map[ExtensionSection]map[string]entryOwner,
+func (reassembly extensionReassembly) section[Value any](
 	section ExtensionSection,
 	id SliceID,
 	table ExtensionEntryTable[Value],
 	expressionOf func(Value) (ast.Expression, error),
 ) error {
 	for _, key := range sortedKeys(table) {
-		if err := reassembleEntry(file, filled, owners, section, id, key, table[key], expressionOf); err != nil {
+		if err := reassembly.entry(section, id, key, table[key], expressionOf); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// reassembleEntry validates one index entry against the slice that declared it
+// entry validates one index entry against the slice that declared it
 // and places it in the section it belongs to. expressionOf both validates the
 // section's leaf value and renders it as the Variant Godot reads back.
-func reassembleEntry[Value any](
-	file *ast.File,
-	filled map[ExtensionSection][]*ast.Assignment,
-	owners map[ExtensionSection]map[string]entryOwner,
+func (reassembly extensionReassembly) entry[Value any](
 	section ExtensionSection,
 	id SliceID,
 	key string,
@@ -401,7 +410,7 @@ func reassembleEntry[Value any](
 	// be selected alone, so neither value is the authoritative one, and picking
 	// one would make the reassembled .gdextension depend on selection order.
 	rendered := format.Expression(expression)
-	if previous, duplicate := owners[section][key]; duplicate {
+	if previous, duplicate := reassembly.owners[section][key]; duplicate {
 		// Only architecture slices of one platform may share a key, which is the
 		// pair the fan-out creates: a generic slice is never published beside the
 		// architecture slices of its platform. Any other pair is a release whose
@@ -420,14 +429,14 @@ func reassembleEntry[Value any](
 		}
 		return nil
 	}
-	if sectionNamed(file, section) == nil {
+	if sectionNamed(reassembly.file, section) == nil {
 		return fetchErrorf(
 			"reassembling .gdextension: slice %q declares a [%s] entry but the core body declares no [%s] section",
 			id, section, section,
 		)
 	}
-	owners[section][key] = entryOwner{id: id, expression: rendered}
-	filled[section] = append(filled[section], &ast.Assignment{Key: key, Value: expression})
+	reassembly.owners[section][key] = entryOwner{id: id, expression: rendered}
+	reassembly.filled[section] = append(reassembly.filled[section], &ast.Assignment{Key: key, Value: expression})
 	return nil
 }
 
@@ -547,20 +556,19 @@ func validatePartitionedSectionNames(file *ast.File) error {
 	return nil
 }
 
-// partitionedEntry reads one platform-tagged entry: the slice that owns the file
+// readEntry reads one platform-tagged entry: the slice that owns the file
 // it names, and the section's own interpretation of its value. readValue both
 // reads the Variant and validates it, because which Variant kinds are legal and
 // which rules the leaf obeys are the section's own properties, while the key's
 // reduction to a slice is shared.
-func partitionedEntry[Value any](
-	location extensionLocation,
+func (location extensionLocation) readEntry[Value any](
 	assignment *ast.Assignment,
 	readValue func(extensionLocation, *ast.Assignment) (Value, error),
 ) (SliceID, Value, error) {
 	var zero Value
 	owner, err := ReduceLibraryKey(assignment.Key)
 	if err != nil {
-		// Reported by message for the same reason as in reassembleEntry: the inner
+		// Reported by message for the same reason as in extensionReassembly.entry: the inner
 		// error's own type would decide the exit code of whatever wraps this one.
 		return SliceID{}, zero, fmt.Errorf("%s", err)
 	}
@@ -751,7 +759,7 @@ type extensionLocation struct {
 // root and returns the directory part of it, which is the frame a relative entry
 // value is resolved against.
 //
-// The directory is taken with strings.LastIndex rather than with path/filepath,
+// The directory is taken with strings.CutLast rather than with path/filepath,
 // because partitioning performs no filesystem access and a path/filepath call
 // would also apply the host's separator rules to a Godot resource path.
 func extensionDirectoryOf(extensionPath string) (string, error) {
@@ -766,11 +774,11 @@ func extensionDirectoryOf(extensionPath string) (string, error) {
 	if err := validateExtensionPath(extensionPath); err != nil {
 		return "", fmt.Errorf("invalid %s path: %s", extensionSuffix, err)
 	}
-	separator := strings.LastIndex(extensionPath, "/")
-	if separator < 0 {
+	directory, _, nested := strings.CutLast(extensionPath, "/")
+	if !nested {
 		return "", nil
 	}
-	return extensionPath[:separator], nil
+	return directory, nil
 }
 
 // resolveEntryPath applies the rules every path a partition reads obeys, in the
@@ -955,12 +963,7 @@ func deduplicatedSliceIDs(ids []SliceID) []SliceID {
 // bytes on two machines. It is generic in the value because it is applied at
 // every level of a partitioned section, down to a dependency entry's own table.
 func sortedKeys[Value any](table map[string]Value) []string {
-	keys := make([]string, 0, len(table))
-	for key := range table {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(table))
 }
 
 // entryOwner records which selected slice declared one reassembled entry and

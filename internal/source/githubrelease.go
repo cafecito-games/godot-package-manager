@@ -2,7 +2,8 @@ package source
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -72,7 +73,9 @@ func (f *GitHubReleaseFetcher) Fetch(ctx context.Context, spec manifest.AddonSpe
 		return FetchResult{}, annotateGitHubError(err)
 	}
 	var release ghRelease
-	if err := json.Unmarshal(body, &release); err != nil {
+	// Release notes are arbitrary prose, so a stray invalid byte in them does not
+	// fail the fetch. Duplicate names do: which asset URL wins would be ambiguous.
+	if err := json.Unmarshal(body, &release, jsontext.AllowInvalidUTF8(true)); err != nil {
 		return FetchResult{}, &output.FetchError{Err: fmt.Errorf("parsing release JSON: %w", err)}
 	}
 

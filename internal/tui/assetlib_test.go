@@ -8,10 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cafecito-games/godot-package-manager/internal/assetlib"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/require"
+
+	"github.com/cafecito-games/godot-package-manager/internal/assetlib"
 )
 
 type quittingModel struct{}
@@ -148,15 +149,13 @@ func TestAssetLibDetailViewUsesDashboardStyle(t *testing.T) {
 	model := initialAssetLibModel(AssetLibConfig{InitialGodotVersion: "4.6"})
 	model.stage = assetLibStageDetail
 	model.state.detail = assetlib.AssetDetail{
-		AssetSummary: assetlib.AssetSummary{
-			AssetID:       "2598",
-			Title:         "Dialogue Engine",
-			Author:        "Rubonnek",
-			Category:      "Tools",
-			Cost:          "MIT",
-			VersionString: "1.6.0",
-		},
-		DownloadURL: "https://example.com/dialogue.zip",
+		AssetID:       "2598",
+		Title:         "Dialogue Engine",
+		Author:        "Rubonnek",
+		Category:      "Tools",
+		Cost:          "MIT",
+		VersionString: "1.6.0",
+		DownloadURL:   "https://example.com/dialogue.zip",
 	}
 
 	view := model.View()
@@ -171,10 +170,8 @@ func TestAssetLibDetailViewShowsInvalidInstallName(t *testing.T) {
 	model := initialAssetLibModel(AssetLibConfig{InitialGodotVersion: "4.6"})
 	model.stage = assetLibStageDetail
 	model.state.detail = assetlib.AssetDetail{
-		AssetSummary: assetlib.AssetSummary{
-			AssetID: "2598",
-			Title:   "!!!",
-		},
+		AssetID:     "2598",
+		Title:       "!!!",
 		DownloadURL: "https://example.com/dialogue.zip",
 	}
 
@@ -191,10 +188,8 @@ func TestAssetLibDetailDoesNotInstallWithoutTargetProject(t *testing.T) {
 	})
 	model.stage = assetLibStageDetail
 	model.state.detail = assetlib.AssetDetail{
-		AssetSummary: assetlib.AssetSummary{
-			AssetID: "2598",
-			Title:   "Dialogue Engine",
-		},
+		AssetID:     "2598",
+		Title:       "Dialogue Engine",
 		DownloadURL: "https://example.com/dialogue.zip",
 	}
 
@@ -209,8 +204,7 @@ func TestAssetLibDetailDoesNotInstallWithoutTargetProject(t *testing.T) {
 }
 
 func TestAssetLibSearchCommandUsesConfiguredContextAndCancel(t *testing.T) {
-	parent, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	parent := t.Context()
 	model := initialAssetLibModel(AssetLibConfig{
 		Context:             parent,
 		InitialGodotVersion: "4.6",

@@ -4,16 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"maps"
-	"os"
-	"path/filepath"
+	"io"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/cafecito-games/godot-package-manager/internal/atomicfile"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 )
 
@@ -120,9 +118,9 @@ type ExtensionDependencyTargets map[string]string
 // in ascending order, and nil for a section this schema does not partition. It
 // is the structural accessor for a caller that walks PartitionedSections and
 // needs to know which files a slice ships; the entries themselves are reached
-// through the statically typed fields, because a Go method cannot be generic and
-// a single accessor would have to widen one section's value back to a lossy
-// type.
+// through the statically typed fields, because the section is a runtime value
+// and cannot choose a type argument, so a single accessor would have to widen
+// one section's value back to a lossy type.
 func (indexSlice *IndexSlice) ExtensionPaths(section ExtensionSection) []string {
 	// Keyed by section rather than switched on, so a section added to the
 	// vocabulary without a field here resolves to nil in exactly one place.
@@ -144,8 +142,8 @@ func (indexSlice *IndexSlice) ExtensionPaths(section ExtensionSection) []string 
 // sha256Pattern matches a bare SHA-256 digest: exactly 64 lowercase hex digits.
 // It is the repository's only SHA-256 format pattern, and it lives here because
 // this is the lowest layer that validates a digest: internal/slice depends only
-// on the standard library, the TOML library, and internal/output, so every
-// higher layer can call into it without an import cycle.
+// on the standard library, the TOML library, internal/atomicfile, and
+// internal/output, so every higher layer can call into it without an import cycle.
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // ValidateChecksum rejects checksum values that are not a bare SHA-256 digest.
@@ -439,11 +437,7 @@ func (index *Index) validate() error {
 		return fetchErrorf("index format 2 declares no [artifacts]; format 2 is used only when slices share an archive")
 	}
 
-	keys := make([]string, 0, len(index.Slices))
-	for key := range index.Slices {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	keys := sortedKeys(index.Slices)
 
 	parsed := make(map[string]SliceID, len(keys))
 	coreFound := false
@@ -553,16 +547,17 @@ func validateIndexSlice(key string, id SliceID, indexSlice *IndexSlice) error {
 	}
 	// One validator per partitioned section, each binding that section's table
 	// and the leaf rule its values obey; every structural rule above the leaf is
-	// shared and lives in validateSectionTable. They are keyed by section and
+	// shared and lives in sectionValidator. They are keyed by section and
 	// run in PartitionedSections order, so a slice with problems in both
 	// sections always reports the [libraries] one, and a section added to the
 	// vocabulary without a validator here is reported rather than left unchecked.
+	validator := sectionValidator{key: key, id: id}
 	validators := map[ExtensionSection]func() error{
 		SectionLibraries: func() error {
-			return validateSectionTable(key, id, SectionLibraries, indexSlice.Libraries, validateResourcePath)
+			return validator.table(SectionLibraries, indexSlice.Libraries, validateResourcePath)
 		},
 		SectionDependencies: func() error {
-			return validateSectionTable(key, id, SectionDependencies, indexSlice.Dependencies, validateDependencyTargets)
+			return validator.table(SectionDependencies, indexSlice.Dependencies, validateDependencyTargets)
 		},
 	}
 	for _, section := range PartitionedSections() {
@@ -599,15 +594,20 @@ func validateArchiveFileName(file string) error {
 	return nil
 }
 
-// validateSectionTable validates one partitioned section of one slice. Every
+// sectionValidator validates the partitioned sections of one slice. It carries
+// what every diagnostic names: the slice's index key and the ID it parses to.
+type sectionValidator struct {
+	key string
+	id  SliceID
+}
+
+// table validates one partitioned section of one slice. Every
 // structural rule — a path key names a .gdextension file inside the addon, a
 // table declared but empty is rejected, an entry key reduces to a slice the
 // table belongs to, keys are visited in sorted order — is identical for every
 // section, so it is written once here and the section's own leaf rule arrives as
 // validateValue.
-func validateSectionTable[Value any](
-	key string,
-	id SliceID,
+func (validator sectionValidator) table[Value any](
 	section ExtensionSection,
 	table ExtensionSectionTable[Value],
 	validateValue func(Value) error,
@@ -621,40 +621,29 @@ func validateSectionTable[Value any](
 	if len(table) == 0 {
 		return fetchErrorf(
 			"index slice %q declares an empty %s table; a section with no entries is omitted rather than declared",
-			key, section,
+			validator.key, section,
 		)
 	}
-	if id.IsCore() {
+	if validator.id.IsCore() {
 		return fetchErrorf(
 			"index slice %q declares %s entries; platform-tagged entries belong to platform slices, and the %q slice carries none",
-			key, section, CorePlatform,
+			validator.key, section, CorePlatform,
 		)
 	}
 
-	pathKeys := make([]string, 0, len(table))
-	for pathKey := range table {
-		pathKeys = append(pathKeys, pathKey)
-	}
-	sort.Strings(pathKeys)
-
-	for _, pathKey := range pathKeys {
+	for _, pathKey := range sortedKeys(table) {
 		if err := validateExtensionPath(pathKey); err != nil {
-			return fetchErrorf("index slice %q: invalid %s path: %s", key, section, err)
+			return fetchErrorf("index slice %q: invalid %s path: %s", validator.key, section, err)
 		}
 		entries := table[pathKey]
 		if len(entries) == 0 {
 			return fetchErrorf(
 				"index slice %q declares %s for %q with no entries; an empty table is a producer mistake and would break byte-stable output",
-				key, section, pathKey,
+				validator.key, section, pathKey,
 			)
 		}
-		entryKeys := make([]string, 0, len(entries))
-		for entryKey := range entries {
-			entryKeys = append(entryKeys, entryKey)
-		}
-		sort.Strings(entryKeys)
-		for _, entryKey := range entryKeys {
-			if err := validateSectionEntry(key, id, section, pathKey, entryKey, entries[entryKey], validateValue); err != nil {
+		for _, entryKey := range sortedKeys(entries) {
+			if err := validator.entry(section, pathKey, entryKey, entries[entryKey], validateValue); err != nil {
 				return err
 			}
 		}
@@ -662,9 +651,9 @@ func validateSectionTable[Value any](
 	return nil
 }
 
-func validateSectionEntry[Value any](
-	key string,
-	id SliceID,
+// entry validates one entry's key against the slice that declares it, then its
+// value against the section's leaf rule.
+func (validator sectionValidator) entry[Value any](
 	section ExtensionSection,
 	pathKey, entryKey string,
 	value Value,
@@ -674,21 +663,21 @@ func validateSectionEntry[Value any](
 	if err != nil {
 		// Reported by message for the same reason as an invalid slice key: the
 		// underlying error carries a manifest exit code that does not apply here.
-		return fetchErrorf("index slice %q: invalid %s key in %q: %s", key, section, pathKey, err)
+		return fetchErrorf("index slice %q: invalid %s key in %q: %s", validator.key, section, pathKey, err)
 	}
 	// A key with no architecture belongs to every architecture of its platform,
 	// which is how Godot writes iOS and macOS keys, so it is accepted in an
 	// architecture-specific slice. A key naming a different platform, or a
 	// different architecture, was partitioned into the wrong slice.
-	owned := owner.Platform == id.Platform && (owner.Architecture == "" || owner.Architecture == id.Architecture)
+	owned := owner.Platform == validator.id.Platform && (owner.Architecture == "" || owner.Architecture == validator.id.Architecture)
 	if !owned {
 		return fetchErrorf(
 			"index slice %q: %s key %q in %q belongs to slice %q, not %q",
-			key, section, entryKey, pathKey, owner, id,
+			validator.key, section, entryKey, pathKey, owner, validator.id,
 		)
 	}
 	if err := validateValue(value); err != nil {
-		return fetchErrorf("index slice %q: invalid %s entry %q in %q: %s", key, section, entryKey, pathKey, err)
+		return fetchErrorf("index slice %q: invalid %s entry %q in %q: %s", validator.key, section, entryKey, pathKey, err)
 	}
 	return nil
 }
@@ -839,7 +828,7 @@ func (index *Index) RequiredArtifacts(selected []SliceID) []string {
 			set[artifact] = struct{}{}
 		}
 	}
-	return slices.Sorted(maps.Keys(set))
+	return sortedKeys(set)
 }
 
 // Save writes the index to path as TOML through a temp file and a rename, so a
@@ -851,29 +840,11 @@ func (index *Index) RequiredArtifacts(selected []SliceID) []string {
 // paths all in ascending order. A producer re-run over unchanged input
 // therefore writes an identical file with an identical checksum.
 func (index *Index) Save(path string) error {
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".gpm-index-*.tmp")
+	err := atomicfile.Write(path, ".gpm-index-*.tmp", func(writer io.Writer) error {
+		return toml.NewEncoder(writer).Encode(index)
+	})
 	if err != nil {
-		return &output.ManifestError{Err: fmt.Errorf("creating temp index: %w", err)}
-	}
-	temporaryName := temporary.Name()
-
-	if err := toml.NewEncoder(temporary).Encode(index); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(temporaryName)
-		return &output.ManifestError{Err: fmt.Errorf("encoding index %s: %w", path, err)}
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(temporaryName)
-		return &output.ManifestError{Err: fmt.Errorf("syncing index %s: %w", path, err)}
-	}
-	if err := temporary.Close(); err != nil {
-		_ = os.Remove(temporaryName)
-		return &output.ManifestError{Err: fmt.Errorf("closing index %s: %w", path, err)}
-	}
-	if err := os.Rename(temporaryName, path); err != nil {
-		_ = os.Remove(temporaryName)
-		return &output.ManifestError{Err: fmt.Errorf("installing index %s: %w", path, err)}
+		return &output.ManifestError{Err: fmt.Errorf("saving index %s: %w", path, err)}
 	}
 	return nil
 }
