@@ -31,10 +31,13 @@ diagnose, or get an addon that differs from what a macOS or Linux machine instal
 
 ## Evidence so far
 
-Building for both architectures and `go vet` (which type-checks the tests) pass with
-`GOOS=windows` on `main` at `fa3c834`, which uses Go 1.27. Nothing has been run on Windows. The
-runtime behavior below comes from reading this repository and the Go standard library, so the
-Windows CI job lands first and its results take precedence over this document.
+Building for both architectures and `go vet` (which type-checks the tests) pass with `GOOS=windows`.
+The test suite, once made portable, passes on GitHub's `windows-latest` runner with Go 1.27, symlink
+tests included. The tests that provoke failures through permission bits skip there.
+
+That run does not cover a machine without the symlink privilege, files held open by another program,
+or names Windows reserves. The behavior described for those still comes from reading this repository
+and the Go standard library, so the tests listed below take precedence over this document.
 
 ## Design
 
