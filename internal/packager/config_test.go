@@ -97,3 +97,55 @@ func TestLoadConfigRejectsAKeyThatDiffersOnlyInCase(t *testing.T) {
 		})
 	}
 }
+
+// writeExecutableConfig writes a config whose [package] table ends with line.
+func writeExecutableConfig(t *testing.T, line string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), packager.ConfigFileName)
+	document := "[package]\nname = \"addon\"\naddon_path = \"addons/addon\"\nversion = \"1.0.0\"\n" + line + "\n"
+	require.NoError(t, os.WriteFile(path, []byte(document), 0o644))
+	return path
+}
+
+func TestLoadConfigDistinguishesAnAbsentExecutableListFromAnEmptyOne(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want []string
+	}{
+		{"absent", "", nil},
+		{"empty", `executable = []`, []string{}},
+		{"present", `executable = ["bin/helper", "tools/**/*.sh"]`, []string{"bin/helper", "tools/**/*.sh"}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			config, err := packager.LoadConfig(writeExecutableConfig(t, testCase.line))
+			require.NoError(t, err)
+			// Equal tells a nil slice from an empty one.
+			require.Equal(t, testCase.want, config.Package.Executable)
+		})
+	}
+}
+
+func TestLoadConfigRejectsAnInvalidExecutableList(t *testing.T) {
+	cases := []struct {
+		name     string
+		line     string
+		wantText string
+	}{
+		{"empty pattern", `executable = [""]`, "must not be empty"},
+		{"escaping pattern", `executable = ["../helper"]`, "must not escape"},
+		{"absolute pattern", `executable = ["/bin/helper"]`, "relative"},
+		{"backslash", `executable = ['bin\helper']`, "separators"},
+		{"malformed pattern", `executable = ["bin/[helper"]`, "malformed"},
+		{"not a list", `executable = "bin/helper"`, "executable"},
+		{"different case", `Executable = []`, "Executable"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := packager.LoadConfig(writeExecutableConfig(t, testCase.line))
+			require.Equal(t, output.ExitManifest, output.CodeFor(err))
+			require.ErrorContains(t, err, testCase.wantText)
+		})
+	}
+}

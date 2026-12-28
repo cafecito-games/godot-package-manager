@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMatchExtraPattern(t *testing.T) {
+func TestMatchFilePattern(t *testing.T) {
 	cases := []struct {
 		name    string
 		pattern string
@@ -27,7 +27,7 @@ func TestMatchExtraPattern(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			require.Equal(t, testCase.matches, matchExtraPattern(testCase.pattern, testCase.path))
+			require.Equal(t, testCase.matches, matchFilePattern(testCase.pattern, testCase.path))
 		})
 	}
 }

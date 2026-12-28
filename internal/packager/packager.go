@@ -123,6 +123,12 @@ func Package(options Options) (*Result, error) {
 	}
 	defer func() { _ = tree.close() }()
 
+	if config.Package.Executable != nil {
+		if err := tree.declareExecutables(config.Package.Executable); err != nil {
+			return nil, err
+		}
+	}
+
 	// The addon's res:// root, which is both where the subtree sits in the
 	// author's own project and where a consumer installs it. requireInstallPath
 	// above makes those the same string, so an entry value the author wrote as a
@@ -538,20 +544,8 @@ func declaredSliceIDs(extras map[string][]string) ([]slice.SliceID, error) {
 }
 
 // matchExtras returns the files one extras pattern names.
-//
-// A pattern that exactly names a directory resolves to every file beneath it,
-// for the same reason a [libraries] value pointing at an .xcframework does: a
-// bundle is a directory, and an author writing its name means the bundle.
 func matchExtras(tree *addonTree, id slice.SliceID, pattern string) ([]string, error) {
-	var matched []string
-	for _, file := range tree.files {
-		if matchExtraPattern(pattern, file.relativePath) {
-			matched = append(matched, file.relativePath)
-		}
-	}
-	if len(matched) == 0 {
-		matched = tree.resolve(pattern)
-	}
+	matched := tree.match(pattern)
 	if len(matched) == 0 {
 		return nil, manifestErrorf(
 			"[package.slices] %q pattern %q matches no file in the addon subtree", id, pattern,
@@ -643,7 +637,13 @@ func archiveFilesOf(
 			if !partitioned {
 				return nil, manifestErrorf("%s was not partitioned", relativePath)
 			}
-			files = append(files, archiveFile{archivePath: relativePath, content: body})
+			files = append(files, archiveFile{
+				archivePath: relativePath,
+				content:     body,
+				// gpm generates this body, so it does not take the bit of the file
+				// it replaces, but an author who lists the file asked for it.
+				executable: tree.executablesDeclared && tree.archiveFileAt(relativePath).executable,
+			})
 			continue
 		}
 		files = append(files, tree.archiveFileAt(relativePath))
