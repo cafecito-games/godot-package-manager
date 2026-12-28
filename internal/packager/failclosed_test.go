@@ -9,6 +9,7 @@ import (
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/packager"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 // validConfig is the config every fail-closed case starts from, so each case
@@ -130,7 +131,7 @@ func TestPackageFailClosedContract(t *testing.T) {
 			files:  minimalFiles(),
 			setup: func(t *testing.T, root string) {
 				require.NoError(t, os.Rename(filepath.Join(root, "addons"), filepath.Join(root, "real")))
-				require.NoError(t, os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "addons")))
+				testsupport.Symlink(t, filepath.Join(root, "real"), filepath.Join(root, "addons"))
 			},
 			wantCode: output.ExitManifest,
 			wantText: "symlink",
@@ -399,10 +400,10 @@ ios.template_release.arm64 = { "bin/libsupport.a" : "res://Frameworks" }
 			config: validConfig,
 			files:  minimalFiles(),
 			setup: func(t *testing.T, root string) {
-				require.NoError(t, os.Symlink(
+				testsupport.Symlink(t,
 					filepath.Join(root, "addons", "addon", "plugin.gd"),
 					filepath.Join(root, "addons", "addon", "alias.gd"),
-				))
+				)
 			},
 			wantCode: output.ExitManifest,
 			wantText: "alias.gd is a symlink",
@@ -412,10 +413,10 @@ ios.template_release.arm64 = { "bin/libsupport.a" : "res://Frameworks" }
 			config: validConfig,
 			files:  minimalFiles(),
 			setup: func(t *testing.T, root string) {
-				require.NoError(t, os.Symlink(
+				testsupport.Symlink(t,
 					"../../../outside.gd",
 					filepath.Join(root, "addons", "addon", "alias.gd"),
-				))
+				)
 			},
 			wantCode: output.ExitManifest,
 			wantText: "alias.gd is a symlink",
@@ -429,10 +430,10 @@ ios.template_release.arm64 = { "bin/libsupport.a" : "res://Frameworks" }
 				"addons/addon/bin/addon_mac.so": "binary",
 			},
 			setup: func(t *testing.T, root string) {
-				require.NoError(t, os.Symlink(
+				testsupport.Symlink(t,
 					"real.extension",
 					filepath.Join(root, "addons", "addon", "addon.gdextension"),
-				))
+				)
 			},
 			wantCode: output.ExitManifest,
 			wantText: "not a regular file",
@@ -452,6 +453,7 @@ ios.template_release.arm64 = { "bin/libsupport.a" : "res://Frameworks" }
 				return packager.Options{Directory: root, OutputDirectory: filepath.Join(root, "locked", "dist")}
 			},
 			setup: func(t *testing.T, root string) {
+				testsupport.RequirePermissionEnforcement(t)
 				locked := filepath.Join(root, "locked")
 				require.NoError(t, os.Mkdir(locked, 0o555))
 				t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
@@ -565,7 +567,7 @@ func TestPackageRefusesAnOutputDirectoryInsideTheAddonSubtree(t *testing.T) {
 func TestPackageRefusesAnOutputDirectorySymlinkedIntoTheAddonSubtree(t *testing.T) {
 	root := writeAddon(t, validConfig, minimalFiles())
 	outputDirectory := filepath.Join(t.TempDir(), "dist")
-	require.NoError(t, os.Symlink(filepath.Join(root, "addons", "addon"), outputDirectory))
+	testsupport.Symlink(t, filepath.Join(root, "addons", "addon"), outputDirectory)
 
 	_, err := packager.Package(packager.Options{Directory: root, OutputDirectory: outputDirectory})
 	require.Error(t, err)
@@ -574,6 +576,7 @@ func TestPackageRefusesAnOutputDirectorySymlinkedIntoTheAddonSubtree(t *testing.
 }
 
 func TestPackageRemovesAStaleIndexBeforeWritingAnyArchive(t *testing.T) {
+	testsupport.RequirePermissionEnforcement(t)
 	root := writeAddon(t, validConfig, minimalFiles())
 	outputDirectory := t.TempDir()
 	stale := filepath.Join(outputDirectory, packager.IndexFileName)
@@ -669,7 +672,7 @@ func TestPackageRefusesAnOutputDirectorySymlinkedToADescendantOfTheAddonSubtree(
 		"addons/addon/bin/addon_linux.so": "linux",
 	})
 	outputDirectory := filepath.Join(t.TempDir(), "dist")
-	require.NoError(t, os.Symlink(filepath.Join(root, "addons", "addon", "bin"), outputDirectory))
+	testsupport.Symlink(t, filepath.Join(root, "addons", "addon", "bin"), outputDirectory)
 
 	_, err := packager.Package(packager.Options{Directory: root, OutputDirectory: outputDirectory})
 	require.Error(t, err)

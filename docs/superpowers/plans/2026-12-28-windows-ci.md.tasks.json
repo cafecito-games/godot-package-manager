@@ -1,0 +1,39 @@
+{
+  "planPath": "docs/superpowers/plans/2026-12-28-windows-ci.md",
+  "tasks": [
+    {
+      "id": 0,
+      "subject": "Task 0: Check text out identically on every host",
+      "status": "pending",
+      "description": "**Goal:** Every checkout holds LF text, and fixtures keep their exact bytes.\n\n**Files:**\n- Create: `.gitattributes`\n\n**Acceptance Criteria:**\n- [ ] Text files check out with LF on every host\n- [ ] Files under any `testdata/` folder are never converted\n- [ ] No tracked file changes content\n\n**Verify:** `git check-attr text -- internal/slice/testdata/synthetic/crlf_bom.gdextension && go test ./internal/slice` \u2192 `text: unset`, then `ok`\n\nSteps are in the plan document.\n\n```json:metadata\n{\"files\": [\".gitattributes\"], \"verifyCommand\": \"git check-attr text -- internal/slice/testdata/synthetic/crlf_bom.gdextension && go test ./internal/slice\", \"acceptanceCriteria\": [\"Text files check out with LF on every host\", \"Files under any `testdata/` folder are never converted\", \"No tracked file changes content\"]}\n```"
+    },
+    {
+      "id": 1,
+      "subject": "Task 1: Make the test suite portable to Windows",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "**Goal:** Tests stop assuming Unix permissions, executable bits, temporary directory variables, and path separators.\n\n**Files:**\n- Create: `internal/testsupport/testsupport.go`\n- Create: `internal/testsupport/testsupport_test.go`\n- Modify: `internal/cli/e2e_test.go`\n- Modify: `internal/cli/framework_roundtrip_test.go`\n- Modify: `internal/cli/init_test.go`\n- Modify: `internal/cli/install_reproducible_test.go`\n- Modify: `internal/cli/state_test.go`\n- Modify: `internal/installer/installer_test.go`\n- Modify: `internal/manifest/spec_test.go`\n- Modify: `internal/manifest/state_test.go`\n- Modify: `internal/packager/archive_test.go`\n- Modify: `internal/packager/failclosed_test.go`\n- Modify: `internal/packager/packager_test.go`\n- Modify: `internal/packager/tree_test.go`\n- Modify: `internal/source/sliced_failclosed_test.go`\n\n**Acceptance Criteria:**\n- [ ] Symlink tests skip only on a Windows machine that lacks the privilege, and never in CI\n- [ ] Tests relying on permission bits skip on Windows and for root\n- [ ] No test runs `grep`, and every opened addon tree is closed\n- [ ] No production code changes\n\n**Verify:** `go test ./... && GOOS=windows go vet ./... && golangci-lint run ./...` \u2192 all packages `ok`, no vet output, `0 issues.`\n\nSteps are in the plan document.\n\n```json:metadata\n{\"files\": [\"internal/testsupport/testsupport.go\", \"internal/testsupport/testsupport_test.go\", \"internal/cli/e2e_test.go\", \"internal/cli/framework_roundtrip_test.go\", \"internal/cli/init_test.go\", \"internal/cli/install_reproducible_test.go\", \"internal/cli/state_test.go\", \"internal/installer/installer_test.go\", \"internal/manifest/spec_test.go\", \"internal/manifest/state_test.go\", \"internal/packager/archive_test.go\", \"internal/packager/failclosed_test.go\", \"internal/packager/packager_test.go\", \"internal/packager/tree_test.go\", \"internal/source/sliced_failclosed_test.go\"], \"verifyCommand\": \"go test ./... && GOOS=windows go vet ./... && golangci-lint run ./...\", \"acceptanceCriteria\": [\"Symlink tests skip only on a Windows machine that lacks the privilege, and never in CI\", \"Tests relying on permission bits skip on Windows and for root\", \"No test runs `grep`, and every opened addon tree is closed\", \"No production code changes\"]}\n```"
+    },
+    {
+      "id": 2,
+      "subject": "Task 2: Add the Windows CI job",
+      "status": "pending",
+      "blockedBy": [
+        1
+      ],
+      "description": "**Goal:** CI builds, vets, and tests on Windows amd64, and builds for arm64.\n\n**Files:**\n- Modify: `.github/workflows/ci.yml` (append a job)\n- Modify: `CLAUDE.md` (Architecture list)\n\n**Acceptance Criteria:**\n- [ ] A `windows` job builds amd64 and arm64, vets, and tests\n- [ ] The existing Linux jobs are unchanged\n\n**Verify:** `prek run check-yaml --files .github/workflows/ci.yml` \u2192 `Passed`\n\nSteps are in the plan document.\n\n```json:metadata\n{\"files\": [\".github/workflows/ci.yml\", \"CLAUDE.md\"], \"verifyCommand\": \"prek run check-yaml --files .github/workflows/ci.yml\", \"acceptanceCriteria\": [\"A `windows` job builds amd64 and arm64, vets, and tests\", \"The existing Linux jobs are unchanged\"]}\n```"
+    },
+    {
+      "id": 3,
+      "subject": "Task 3: Run on Windows and resolve what fails",
+      "status": "pending",
+      "blockedBy": [
+        2
+      ],
+      "description": "**Goal:** The Windows job passes, and every failure it exposed is fixed or recorded.\n\n**Files:**\n- Modify: whichever files the Windows run shows are wrong\n- Modify: `docs/superpowers/specs/2026-12-19-windows-support-design.md` (Evidence so far)\n\n**Acceptance Criteria:**\n- [ ] The `windows`, `build-and-test`, and `lint` jobs all pass\n- [ ] No Windows test skips because symlinks are unavailable\n- [ ] Each skip added for a product bug names the spec section that will remove it\n- [ ] The spec records what the run found\n\n**Verify:** `gh pr checks --watch` \u2192 every check passes\n\nSteps are in the plan document.\n\n```json:metadata\n{\"files\": [\"docs/superpowers/specs/2026-12-19-windows-support-design.md\"], \"verifyCommand\": \"gh pr checks --watch\", \"acceptanceCriteria\": [\"The `windows`, `build-and-test`, and `lint` jobs all pass\", \"No Windows test skips because symlinks are unavailable\", \"Each skip added for a product bug names the spec section that will remove it\", \"The spec records what the run found\"]}\n```"
+    }
+  ],
+  "lastUpdated": "2026-12-28T00:00:00Z"
+}

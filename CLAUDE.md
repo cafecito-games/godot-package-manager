@@ -71,6 +71,8 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
 - **`internal/output`** — exit-code taxonomy and the single JSON/text rendering path.
 - **`internal/atomicfile`** — the single temp-file-plus-rename writer behind every `Save` and the
   packager's archives. It imports only the standard library, so any layer may use it.
+- **`internal/testsupport`** — helpers for tests whose setup differs between operating systems
+  (symlinks, permission bits, the temporary directory). Only test files import it.
 
 ### Cross-cutting conventions
 

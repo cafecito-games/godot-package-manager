@@ -7,6 +7,7 @@ import (
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/project"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 	"github.com/stretchr/testify/require"
 )
 
@@ -105,7 +106,7 @@ func TestInitRefusesToWriteThroughAGitignoreSymlink(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.conf")
 	require.NoError(t, os.WriteFile(outside, []byte("do not touch\n"), 0o644))
-	require.NoError(t, os.Symlink(outside, filepath.Join(dir, ".gitignore")))
+	testsupport.Symlink(t, outside, filepath.Join(dir, ".gitignore"))
 
 	cmd := newInitCommand(&Options{})
 	cmd.SetArgs([]string{"--dir", dir})

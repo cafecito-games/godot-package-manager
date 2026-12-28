@@ -1,9 +1,9 @@
 package manifest
 
 import (
-	"os/exec"
+	"go/parser"
+	"go/token"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -71,9 +71,11 @@ func TestAddonSpecHashGolden(t *testing.T) {
 // guarantee: the host is excluded structurally, not by a code path that could
 // regress.
 func TestSpecHashingDoesNotReadTheHost(t *testing.T) {
-	output, err := exec.Command("grep", "-n", "runtime\\.", "spec.go").CombinedOutput()
-	require.Error(t, err, "spec.go must not reference the runtime package: %s", output)
-	require.Empty(t, strings.TrimSpace(string(output)))
+	parsed, err := parser.ParseFile(token.NewFileSet(), "spec.go", nil, parser.ImportsOnly)
+	require.NoError(t, err)
+	for _, declaredImport := range parsed.Imports {
+		require.NotEqual(t, `"runtime"`, declaredImport.Path.Value, "spec.go must not import the runtime package")
+	}
 }
 
 func TestAddonSpecHashNormalizesPlatforms(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 const frameworkInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -71,10 +72,10 @@ macos.template_release.arm64 = "res://addons/SwiftGodot/bin/macos_arm64/SwiftGod
 	binaryPath := filepath.Join(versionADir, "SwiftGodot")
 	signedFramework := buildAndSignTestFrameworkIfDarwin(t, frameworkDir, binaryPath)
 
-	require.NoError(t, os.Symlink("A", filepath.Join(frameworkDir, "Versions", "Current")))
-	require.NoError(t, os.Symlink("Versions/Current/SwiftGodot", filepath.Join(frameworkDir, "SwiftGodot")))
-	require.NoError(t, os.Symlink("Versions/Current/Resources", filepath.Join(frameworkDir, "Resources")))
-	require.NoError(t, os.Symlink("Versions/Current/Headers", filepath.Join(frameworkDir, "Headers")))
+	testsupport.Symlink(t, "A", filepath.Join(frameworkDir, "Versions", "Current"))
+	testsupport.Symlink(t, "Versions/Current/SwiftGodot", filepath.Join(frameworkDir, "SwiftGodot"))
+	testsupport.Symlink(t, "Versions/Current/Resources", filepath.Join(frameworkDir, "Resources"))
+	testsupport.Symlink(t, "Versions/Current/Headers", filepath.Join(frameworkDir, "Headers"))
 
 	if signedFramework {
 		runCodesign(t, "--force", "-s", "-", frameworkDir)
@@ -178,7 +179,7 @@ version = "1.0.0"
 	requestsBeforeEscapeRepair := requests.Load()
 	currentVersionLink := filepath.Join(installedFramework, "Versions", "Current")
 	require.NoError(t, os.Remove(currentVersionLink))
-	require.NoError(t, os.Symlink("/etc", currentVersionLink))
+	testsupport.Symlink(t, "/etc", currentVersionLink)
 
 	stdout.Reset()
 	stderr.Reset()

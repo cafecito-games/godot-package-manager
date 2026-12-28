@@ -46,7 +46,7 @@ func TestEndToEndInstallGitAddon(t *testing.T) {
 	repo := gitInitRepo(t)
 	proj := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(proj, "project.godot"), nil, 0o644))
-	manifestBody := "[addons]\n[addons.dlg]\nsource = \"git\"\nurl = \"" + repo + "\"\nversion = \"v1.0\"\n"
+	manifestBody := "[addons]\n[addons.dlg]\nsource = \"git\"\nurl = \"" + filepath.ToSlash(repo) + "\"\nversion = \"v1.0\"\n"
 	require.NoError(t, os.WriteFile(filepath.Join(proj, "addons.toml"), []byte(manifestBody), 0o644))
 
 	cmd := NewRootCommand()

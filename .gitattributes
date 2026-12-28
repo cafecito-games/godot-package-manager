@@ -1,0 +1,5 @@
+# Check text out with LF on every host, so a file holds the same bytes everywhere.
+* text=auto eol=lf
+
+# Some fixtures use CRLF or a byte-order mark deliberately, so never convert them.
+**/testdata/** -text

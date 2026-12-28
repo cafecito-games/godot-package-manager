@@ -51,7 +51,7 @@ func TestInstallReproducible(t *testing.T) {
 	// Set up a project directory.
 	proj := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(proj, "project.godot"), nil, 0o644))
-	manifestBody := "[addons]\n[addons.myaddon]\nsource = \"git\"\nurl = \"" + repo + "\"\nversion = \"main\"\n"
+	manifestBody := "[addons]\n[addons.myaddon]\nsource = \"git\"\nurl = \"" + filepath.ToSlash(repo) + "\"\nversion = \"main\"\n"
 	require.NoError(t, os.WriteFile(filepath.Join(proj, "addons.toml"), []byte(manifestBody), 0o644))
 
 	lockPath := filepath.Join(proj, "addons.lock")

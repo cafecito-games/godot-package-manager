@@ -21,6 +21,7 @@ import (
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 // craftedSlice is one slice of a hand-built fixture, for the fail-closed cases a
@@ -169,7 +170,7 @@ func fetchSlicedRelease(
 ) (FetchResult, string, error) {
 	t.Helper()
 	temporaryRoot := t.TempDir()
-	t.Setenv("TMPDIR", temporaryRoot)
+	testsupport.SetTemporaryDirectory(t, temporaryRoot)
 	server := fixture.serveRelease(t)
 	fetcher := &GitHubReleaseFetcher{APIBase: server.URL}
 	if configure != nil {
@@ -222,7 +223,7 @@ func requireTemporaryRootEmpty(t *testing.T, temporaryRoot string) {
 
 func TestSlicedFetchIndexDownloadFailureIsFatal(t *testing.T) {
 	temporaryRoot := t.TempDir()
-	t.Setenv("TMPDIR", temporaryRoot)
+	testsupport.SetTemporaryDirectory(t, temporaryRoot)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repos/owner/repo/releases/tags/1.0", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"assets":[{"name":%q,"url":"http://%s/assets/index"}]}`,
@@ -814,7 +815,7 @@ func TestSlicedFetchRejectsManifestArchiveChecksum(t *testing.T) {
 	t.Run("archive", func(t *testing.T) {
 		withHost(t, macOSHost)
 		temporaryRoot := t.TempDir()
-		t.Setenv("TMPDIR", temporaryRoot)
+		testsupport.SetTemporaryDirectory(t, temporaryRoot)
 		fixture := packFixture(t)
 		server := fixture.serveArchiveHost(t)
 		_, err := (&ArchiveFetcher{}).Fetch(context.Background(), manifest.AddonSpec{

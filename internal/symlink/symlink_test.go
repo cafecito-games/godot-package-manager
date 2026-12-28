@@ -6,9 +6,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 func TestTreeValidatesFourSymlinkFrameworkLayout(t *testing.T) {
+	testsupport.RequireSymlinks(t)
 	tree := NewTree()
 	require.NoError(t, tree.AddFile("bin/macos/SwiftGodot.framework/Versions/A/SwiftGodot"))
 	require.NoError(t, tree.AddFile("bin/macos/SwiftGodot.framework/Versions/A/Resources/Info.plist"))
@@ -46,6 +49,7 @@ func TestTreeValidatesFourSymlinkFrameworkLayout(t *testing.T) {
 }
 
 func TestTreePermitsDanglingContainedSymlink(t *testing.T) {
+	testsupport.RequireSymlinks(t)
 	tree := NewTree()
 	require.NoError(t, tree.AddSymlink("SwiftGodot.framework/Versions/Current", "A"))
 	require.NoError(t, tree.AddSymlink("SwiftGodot.framework/Headers", "Versions/Current/Headers"))
