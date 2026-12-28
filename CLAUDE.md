@@ -102,7 +102,8 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
 - **Warnings are for problems the user must see without `--verbose`.** A fetcher returns them in
   `FetchResult.Warnings` and the installer in `installer.Result.Warnings`. `Runner` puts both in
   `AddonResult.Warnings` for JSON and passes each to `Runner.Warn`, which prints
-  `warning: <addon>: <text>` to stderr. They never change the exit code.
+  `warning: <addon>: <text>` to stderr. `gpm package` reports `packager.Result.Warnings` the same way,
+  without an addon name. They never change the exit code.
 - **Global flags live in one `cli.Options`** constructed in `newRootCommand` and passed to every
   subcommand constructor. Commands take `--dir` and go through `loadProject` so discovery,
   parsing, and validation stay uniform.
