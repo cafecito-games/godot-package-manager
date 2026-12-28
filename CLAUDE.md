@@ -70,7 +70,12 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
 - **`internal/tui`** — Bubble Tea models for the interactive `add` wizard and AssetLib browser.
 - **`internal/output`** — exit-code taxonomy and the single JSON/text rendering path.
 - **`internal/atomicfile`** — the single temp-file-plus-rename writer behind every `Save` and the
-  packager's archives. It imports only the standard library, so any layer may use it.
+  packager's archives. It imports only the standard library and `internal/filesystem`, so any layer
+  may use it.
+- **`internal/filesystem`** — `Rename` and `RemoveAll` for paths another program may have open. On
+  Windows they retry for up to two seconds, then return an `InUseError`; elsewhere they are the `os`
+  functions. Use them instead of `os` for anything under `addons/`. It imports only the standard
+  library, so any layer may use it.
 - **`internal/testsupport`** — helpers for tests whose setup differs between operating systems
   (symlinks, permission bits, the temporary directory). Only test files import it.
 

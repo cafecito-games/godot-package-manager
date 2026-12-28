@@ -20,7 +20,7 @@ const modulePath = "github.com/cafecito-games/godot-package-manager/"
 // package is free to depend on it, which is only possible while it depends on
 // nothing but the standard library, third-party libraries, the exit-code
 // taxonomy, and the atomic file writer, which itself imports only the standard
-// library.
+// library and internal/filesystem.
 var allowedInternalImports = []string{"internal/atomicfile", "internal/output"}
 
 func TestSliceImportsOnlyLowerLayers(t *testing.T) {
