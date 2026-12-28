@@ -203,8 +203,8 @@ stops with a manifest error (exit 3) naming the file and explaining how to enabl
 check it out again. A link the author deliberately replaced with real content is accepted. If Git
 is missing or the folder is not in a repository, the check is skipped with a warning.
 
-Content that cannot be a link target, because it is over 4096 bytes or contains a zero byte, is
-accepted too. With `core.symlinks=false`, Git keeps the symlink mode when an author stages a real
+Content that cannot be a link target, because it is empty, is over 4096 bytes, or contains a zero
+byte, is accepted too. With `core.symlinks=false`, Git keeps the symlink mode when an author stages a real
 file over a link, so the content can match the index without being a placeholder. Git does not
 convert line endings in placeholders, so the bytes are compared unchanged. Submodules inside the
 addon folder are not checked.

@@ -97,6 +97,10 @@ func TestPackageAcceptsRecordedSymlinksThatAreNotPlaceholders(t *testing.T) {
 			require.NoError(t, os.Mkdir(current, 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(current, "file"), []byte("library"), 0o644))
 		}},
+		{"replaced and staged with empty content", func(t *testing.T, root, current string) {
+			require.NoError(t, os.WriteFile(current, nil, 0o644))
+			runGit(t, root, "", "add", "addons/addon/current")
+		}},
 		{"replaced and staged with binary content", func(t *testing.T, root, current string) {
 			require.NoError(t, os.WriteFile(current, []byte("real\x00binary"), 0o644))
 			runGit(t, root, "", "add", "addons/addon/current")

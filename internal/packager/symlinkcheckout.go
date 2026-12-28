@@ -106,7 +106,7 @@ func holdsLinkTarget(source fileSource, objectID string) (bool, error) {
 	if err != nil {
 		return false, installErrorf("reading %s: %s", source.displayPath, err)
 	}
-	if info.Size() > maximumLinkTargetLength {
+	if info.Size() == 0 || info.Size() > maximumLinkTargetLength {
 		return false, nil
 	}
 	content, err := readRegularFile(source)
