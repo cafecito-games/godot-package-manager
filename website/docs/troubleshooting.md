@@ -36,6 +36,18 @@ gpm init
 
 Then add addons with `gpm add` or edit `addons.toml` by hand.
 
+## An Addon Name Or Path Is Rejected
+
+`gpm` checks the whole manifest before it does anything, so one name or path that
+breaks the [rules](manifest.md#names-and-paths) stops every command that reads
+`addons.toml`, with exit code 3. This can happen after an upgrade, because earlier
+versions accepted some of these values.
+
+`gpm remove` stops too, so it cannot remove the entry. Edit `addons.toml` by hand:
+rename the addon's table, or change the `install_as` or `source_path` value that
+the error names. Then run `gpm install`. If the installed name changed, delete the
+old folder under `addons/` yourself.
+
 ## Multiple Addon Directories Were Detected
 
 When `source_path` is omitted, `gpm` can auto-detect a single
