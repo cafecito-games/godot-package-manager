@@ -21,7 +21,8 @@ type treeFile struct {
 	// walk, the partition, the archives, and the index.
 	relativePath string
 
-	// executable records whether any execute bit is set on disk for a regular file.
+	// executable records whether a regular file is packaged as executable: any
+	// execute bit is set on disk, unless declareExecutables replaced that answer.
 	executable bool
 
 	// isSymlink reports whether this entry is a contained relative symlink, and
@@ -49,6 +50,10 @@ type addonTree struct {
 
 	// positions maps a relative path to its index in files.
 	positions map[string]int
+
+	// executablesDeclared reports whether declareExecutables decided which files
+	// are executable.
+	executablesDeclared bool
 }
 
 // walkAddonTree collects the regular files under addonPath, which is a path
@@ -292,6 +297,54 @@ func (tree *addonTree) resolve(relativePath string) []string {
 		}
 	}
 	return resolved
+}
+
+// match returns the files a config pattern names, in ascending order.
+//
+// A pattern that exactly names a directory resolves to every file beneath it,
+// for the same reason a [libraries] value pointing at an .xcframework does: a
+// bundle is a directory, and an author writing its name means the bundle.
+func (tree *addonTree) match(pattern string) []string {
+	var matched []string
+	for _, file := range tree.files {
+		if matchFilePattern(pattern, file.relativePath) {
+			matched = append(matched, file.relativePath)
+		}
+	}
+	if len(matched) == 0 {
+		return tree.resolve(pattern)
+	}
+	return matched
+}
+
+// declareExecutables makes the files the patterns name the only executable ones,
+// whatever their bits on disk.
+//
+// A symlink has no executable bit of its own, so a pattern may match one but is
+// refused if it matches nothing else.
+func (tree *addonTree) declareExecutables(patterns []string) error {
+	tree.executablesDeclared = true
+	for position := range tree.files {
+		tree.files[position].executable = false
+	}
+	for _, pattern := range patterns {
+		matchedRegularFile := false
+		for _, relativePath := range tree.match(pattern) {
+			file := &tree.files[tree.positions[relativePath]]
+			if file.isSymlink {
+				continue
+			}
+			file.executable = true
+			matchedRegularFile = true
+		}
+		if !matchedRegularFile {
+			return manifestErrorf(
+				"[package] executable pattern %q matches no regular file in the addon subtree; a symbolic link does not count, so name the file it points to",
+				pattern,
+			)
+		}
+	}
+	return nil
 }
 
 // sourceAt returns the read handle for a walked file, which every caller reaches

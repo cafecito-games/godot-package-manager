@@ -45,6 +45,12 @@ type PackageSection struct {
 	AddonPath string `toml:"addon_path"`
 	Version   string `toml:"version"`
 
+	// Executable holds globs naming the files to package as executable. Nil means
+	// the key is absent and the executable bit on disk decides. Any other value,
+	// including an empty list, alone decides on every host, which is what lets a
+	// host without that bit produce the same archives.
+	Executable []string `toml:"executable"`
+
 	// Slices maps a slice ID in its canonical tag form to the globs naming extra
 	// files that belong to that slice. Android plugins ship .aar files and iOS
 	// ships .xcframework bundles that no [libraries] key references, so extras
@@ -92,7 +98,7 @@ var topLevelConfigKeys = []string{"package"}
 
 // packageFieldNames is the exact spelling of every key the [package] table
 // declares.
-var packageFieldNames = []string{"name", "addon_path", "version", "slices"}
+var packageFieldNames = []string{"name", "addon_path", "version", "executable", "slices"}
 
 // rejectUnknownConfigKeys fails on any key the schema does not declare. The
 // smallest undecoded key is reported, so a config with several unknown keys
@@ -157,6 +163,11 @@ func (config *Config) validate() error {
 	if err := validateAddonPath(config.Package.AddonPath); err != nil {
 		return manifestErrorf("invalid [package] addon_path: %s", err)
 	}
+	for _, pattern := range config.Package.Executable {
+		if err := validateFilePattern(pattern); err != nil {
+			return manifestErrorf("invalid [package] executable pattern: %s", err)
+		}
+	}
 	for _, id := range sortedConfigSliceIDs(config.Package.Slices) {
 		// ParseDeclaredPlatform rather than ParseSliceID: "core" is the slice
 		// everything unclaimed falls into, so naming it as an extras target is
@@ -174,7 +185,7 @@ func (config *Config) validate() error {
 			)
 		}
 		for _, pattern := range config.Package.Slices[id] {
-			if err := validateExtraPattern(pattern); err != nil {
+			if err := validateFilePattern(pattern); err != nil {
 				return manifestErrorf("invalid [package.slices] %q pattern: %s", id, err)
 			}
 		}
@@ -193,12 +204,12 @@ func validateAddonPath(addonPath string) error {
 	return validateRepositoryRelativePath(addonPath)
 }
 
-// validateExtraPattern rejects an extras glob that could reach outside
+// validateFilePattern rejects a glob that could reach outside
 // addon_path. A pattern is matched against paths relative to addon_path, so the
 // containment rule is the same one a path obeys, applied to the pattern before
 // any file is matched: a pattern that could never be written as a clean relative
 // path can never name a file inside the addon.
-func validateExtraPattern(pattern string) error {
+func validateFilePattern(pattern string) error {
 	if pattern == "" {
 		return fmt.Errorf("pattern must not be empty")
 	}

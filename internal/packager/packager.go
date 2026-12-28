@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 
@@ -29,6 +30,10 @@ const DefaultOutputDirectory = "dist"
 // scheme; the grammar of a resource path, and every rule it obeys, stay
 // internal/slice's.
 const resourcePrefix = "res://"
+
+// hostIsWindows reports whether this host may lack symlinks and has no executable
+// bits. It is overridden in tests.
+var hostIsWindows = runtime.GOOS == "windows"
 
 // Options are the inputs `gpm package` collects from its flags.
 type Options struct {
@@ -62,6 +67,9 @@ type Result struct {
 	// Artifacts are format-2 shared archives, sorted by ID. They are downloaded
 	// only as automatic dependencies of selected slices.
 	Artifacts []ArtifactResult `json:"artifacts,omitempty"`
+
+	// Warnings are problems with the archives that did not prevent writing them.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // SliceResult is one published slice of a packaging run.
@@ -122,6 +130,30 @@ func Package(options Options) (*Result, error) {
 		return nil, err
 	}
 	defer func() { _ = tree.close() }()
+
+	var warnings []string
+	if hostIsWindows {
+		warning, err := checkSymlinkCheckout(tree)
+		if err != nil {
+			return nil, err
+		}
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
+		if config.Package.Executable == nil {
+			warnings = append(warnings, fmt.Sprintf(
+				"Windows does not record which files are executable, so none are marked executable in the archives; list them in [package] executable in %s, or set it to [] if there are none",
+				ConfigFileName,
+			))
+		}
+	}
+	warnings = append(warnings, portablePathWarnings(tree.paths())...)
+
+	if config.Package.Executable != nil {
+		if err := tree.declareExecutables(config.Package.Executable); err != nil {
+			return nil, err
+		}
+	}
 
 	// The addon's res:// root, which is both where the subtree sits in the
 	// author's own project and where a consumer installs it. requireInstallPath
@@ -186,7 +218,12 @@ func Package(options Options) (*Result, error) {
 		Version: version,
 		Slices:  map[string]*slice.IndexSlice{},
 	}
-	result := &Result{Name: config.Package.Name, Version: version, Index: indexPath}
+	result := &Result{
+		Name:     config.Package.Name,
+		Version:  version,
+		Index:    indexPath,
+		Warnings: warnings,
+	}
 	if len(artifactMembership) > 0 {
 		index.Format = 2
 		index.Artifacts = map[string]*slice.IndexArtifact{}
@@ -538,20 +575,8 @@ func declaredSliceIDs(extras map[string][]string) ([]slice.SliceID, error) {
 }
 
 // matchExtras returns the files one extras pattern names.
-//
-// A pattern that exactly names a directory resolves to every file beneath it,
-// for the same reason a [libraries] value pointing at an .xcframework does: a
-// bundle is a directory, and an author writing its name means the bundle.
 func matchExtras(tree *addonTree, id slice.SliceID, pattern string) ([]string, error) {
-	var matched []string
-	for _, file := range tree.files {
-		if matchExtraPattern(pattern, file.relativePath) {
-			matched = append(matched, file.relativePath)
-		}
-	}
-	if len(matched) == 0 {
-		matched = tree.resolve(pattern)
-	}
+	matched := tree.match(pattern)
 	if len(matched) == 0 {
 		return nil, manifestErrorf(
 			"[package.slices] %q pattern %q matches no file in the addon subtree", id, pattern,
@@ -643,7 +668,13 @@ func archiveFilesOf(
 			if !partitioned {
 				return nil, manifestErrorf("%s was not partitioned", relativePath)
 			}
-			files = append(files, archiveFile{archivePath: relativePath, content: body})
+			files = append(files, archiveFile{
+				archivePath: relativePath,
+				content:     body,
+				// gpm generates this body, so it does not take the bit of the file
+				// it replaces, but an author who lists the file asked for it.
+				executable: tree.executablesDeclared && tree.archiveFileAt(relativePath).executable,
+			})
 			continue
 		}
 		files = append(files, tree.archiveFileAt(relativePath))

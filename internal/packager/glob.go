@@ -9,7 +9,7 @@ import (
 // segments, including none.
 const recursiveWildcard = "**"
 
-// matchExtraPattern reports whether an extras glob matches one file path, both
+// matchFilePattern reports whether a config glob matches one file path, both
 // written with "/" separators and relative to addon_path.
 //
 // path.Match supplies the single-segment grammar — "*", "?", a character class,
@@ -18,10 +18,10 @@ const recursiveWildcard = "**"
 // A segment is matched against a segment, so "*" never crosses a separator,
 // which is what makes "bin/*.so" mean the binaries directly in bin.
 //
-// A malformed segment never reaches here: validateExtraPattern rejects one while
+// A malformed segment never reaches here: validateFilePattern rejects one while
 // the config is loaded, so a pattern that path.Match would error on is reported
 // as a config mistake rather than silently matching nothing.
-func matchExtraPattern(pattern, filePath string) bool {
+func matchFilePattern(pattern, filePath string) bool {
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(filePath, "/"))
 }
 

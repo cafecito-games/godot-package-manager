@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
+	"github.com/cafecito-games/godot-package-manager/internal/packager"
 )
 
 // packageExtension is a .gdextension with one platform binary, enough to produce
@@ -158,4 +159,45 @@ func TestPackageRejectsPositionalArgumentsAsAUsageError(t *testing.T) {
 
 	code := Execute([]string{"package", "unexpected"}, stdout, stderr)
 	require.Equal(t, output.ExitUsage, code)
+}
+
+func TestPackageReportsWarnings(t *testing.T) {
+	servePackageWarnings := func(t *testing.T, warnings ...string) {
+		t.Helper()
+		original := packageAddon
+		t.Cleanup(func() { packageAddon = original })
+		packageAddon = func(packager.Options) (*packager.Result, error) {
+			return &packager.Result{Name: "addon", Version: "1.2.3", Warnings: warnings}, nil
+		}
+	}
+
+	t.Run("text", func(t *testing.T) {
+		servePackageWarnings(t, "first 100% problem", "second problem")
+		var stdout, stderr bytes.Buffer
+		require.Zero(t, Execute([]string{"package"}, &stdout, &stderr))
+		require.Equal(t, "warning: first 100% problem\nwarning: second problem\n", stderr.String())
+		require.NotContains(t, stdout.String(), "problem")
+	})
+	t.Run("quiet", func(t *testing.T) {
+		servePackageWarnings(t, "first problem")
+		var stdout, stderr bytes.Buffer
+		require.Zero(t, Execute([]string{"package", "--quiet"}, &stdout, &stderr))
+		require.Empty(t, stdout.String())
+		require.Empty(t, stderr.String())
+	})
+	t.Run("json", func(t *testing.T) {
+		servePackageWarnings(t, "first problem", "second problem")
+		var stdout, stderr bytes.Buffer
+		require.Zero(t, Execute([]string{"package", "--json"}, &stdout, &stderr))
+		require.Empty(t, stderr.String())
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &payload))
+		require.Equal(t, []any{"first problem", "second problem"}, payload["warnings"])
+	})
+	t.Run("json without warnings", func(t *testing.T) {
+		servePackageWarnings(t)
+		var stdout, stderr bytes.Buffer
+		require.Zero(t, Execute([]string{"package", "--json"}, &stdout, &stderr))
+		require.NotContains(t, stdout.String(), "warnings")
+	})
 }

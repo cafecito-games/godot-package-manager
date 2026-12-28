@@ -376,14 +376,6 @@ tree, and [Lockfile](lockfile.md#sliced-addons) for what `addons.lock` pins.
 
 ## Publishing A Sliced Addon
 
-:::warning
-
-Do not run `gpm package` on Windows yet. The archives it writes there may have
-missing executable permissions or broken symbolic links. Package addons on macOS
-or Linux.
-
-:::
-
 ### gpm-package.toml
 
 `gpm package` runs in the addon's own repository and reads `gpm-package.toml`
@@ -404,6 +396,7 @@ version    = "1.4.0"
 | `name` | yes | The addon's directory name, which is also the index name and the archive name prefix. |
 | `addon_path` | yes | The addon subtree inside the repository. It must be exactly `addons/<name>`. |
 | `version` | yes | The version being cut. `--version` overrides it. |
+| `executable` | no | The files to package as executable. See [Executable Files](#executable-files). |
 | `[package.slices]` | no | Extra files, per slice ID, that no `.gdextension` key references. |
 
 `addon_path` must be `addons/<name>` because a slice archive carries the addon
@@ -426,6 +419,81 @@ architecture slices for it — see
 
 Decoding is strict in both directions: an unknown key anywhere in
 `gpm-package.toml` is rejected, including one that differs only in case.
+
+### Executable Files
+
+`executable` lists the files that are executable once the addon is installed:
+
+```toml
+[package]
+executable = ["bin/helper", "tools/**/*.sh"]
+```
+
+The patterns are relative to `addon_path` and use the same syntax as
+`[package.slices]`.
+
+| `executable` | Result |
+| --- | --- |
+| Not set | The executable bit of each file on disk decides. Windows has no such bit, so nothing is executable there and `gpm` prints a warning. |
+| A list | Only the listed files are executable, on every host. Bits on disk are ignored. |
+| `[]` | No file is executable. |
+
+Set it if anyone packages the addon on Windows, so that every host marks the
+same files. Most addons can use `[]`: Godot loads shared libraries without the
+executable bit. List the scripts and programs that people run directly.
+
+A pattern that matches no regular file is an error. Symbolic links do not count,
+so name the file that a link points to. Versions of `gpm` that do not know the
+key reject it, so everyone who packages the addon needs a version that does.
+People who install the addon are unaffected.
+
+### Line Endings
+
+`gpm package` archives most files exactly as they are on disk, and Git can check
+text files out with different line endings on Windows. Add a `.gitattributes`
+file to the addon's repository so that every machine packages the same bytes:
+
+```text
+* text=auto eol=lf
+```
+
+Git detects most binary files by itself. Mark any that it gets wrong, for
+example `*.res binary`.
+
+After adding the file, commit it and run `git add --renormalize .` to fix files
+that were committed with other line endings. Files already on disk keep their
+line endings until they are checked out again, so package from a fresh clone.
+
+### Packaging On Windows
+
+If Git for Windows is not allowed to create symbolic links, it checks each one
+out as a small text file that holds the link's target. `gpm package` stops when
+it finds such a file. See
+[Troubleshooting](troubleshooting.md#a-symbolic-link-was-checked-out-as-a-plain-file)
+for how to restore the links.
+
+The check needs `git` on `PATH` and an addon folder inside a Git repository.
+Otherwise `gpm` prints a warning and packages the files as they are. It does not
+look inside Git submodules within the addon folder.
+
+### File Names
+
+On every host, `gpm package` prints a warning when:
+
+- A file or folder name cannot be used on Windows, such as `aux.gd` or
+  `what?.png`. The [rules for addon names](manifest.md#names-and-paths) apply to each
+  part of the path.
+- Two paths differ only in letter case, such as `Icon.svg` and `icon.svg`. `gpm`
+  refuses to install them together on every host, because Windows and most macOS
+  volumes would keep only one.
+
+The archives are still written, but rename the files before you publish them:
+
+- An addon with a name that Windows cannot use fails to install there if the
+  file is in one of the installed slices.
+- An addon with two paths that differ only in letter case fails to install
+  wherever both are needed. If both are in `core`, that is every install. If they
+  are in different slices, only projects that install both slices are affected.
 
 ### What Partitioning Does To A .gdextension
 

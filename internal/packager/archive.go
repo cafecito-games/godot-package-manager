@@ -64,7 +64,7 @@ type archiveFile struct {
 	source  fileSource
 	content []byte
 
-	// executable records whether the source file had any execute bit set.
+	// executable records whether the entry is written with executableArchiveMode.
 	executable bool
 
 	// isSymlink reports whether this entry is a contained relative symlink, and

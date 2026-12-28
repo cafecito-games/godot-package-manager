@@ -131,7 +131,7 @@ covers every field, including `exclude` and `install_as`.
 | `gpm update [addon...]` | Resolve again and rewrite the pins |
 | `gpm list` | Show declared addons and whether they are installed |
 | `gpm remove <addon>` | Remove an addon from the manifest, the lock, and disk |
-| `gpm package` | Split your own addon into per-platform archives (not on Windows yet) |
+| `gpm package` | Split your own addon into per-platform archives |
 
 Run `gpm <command> --help` for flags.
 

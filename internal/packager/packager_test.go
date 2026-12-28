@@ -357,6 +357,7 @@ func TestPackageAssertsTheReproducibilityLeversDirectly(t *testing.T) {
 name       = "addon"
 addon_path = "addons/addon"
 version    = "1.2.3"
+executable = ["bin/addon_linux.so"]
 `, map[string]string{
 		"addons/addon/addon.gdextension":      multiPlatformExtension,
 		"addons/addon/plugin.gd":              "extends Node\n",
@@ -398,7 +399,7 @@ version    = "1.2.3"
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reader.Close()) }()
 	require.Len(t, reader.File, 1)
-	require.Equal(t, testsupport.PackagedExecutableMode(), reader.File[0].Mode().Perm())
+	require.Equal(t, os.FileMode(0o755), reader.File[0].Mode().Perm())
 }
 
 func TestPackagePlacesExtrasInTheNamedSlice(t *testing.T) {

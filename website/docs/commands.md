@@ -232,14 +232,6 @@ gpm package
 gpm package --dir path/to/addon-repo --out dist --version 1.4.1
 ```
 
-:::warning
-
-Do not run `gpm package` on Windows yet. The archives it writes there may have
-missing executable permissions or broken symbolic links. Package addons on macOS
-or Linux.
-
-:::
-
 | Flag | Notes |
 | --- | --- |
 | `--dir` | Addon repository directory holding `gpm-package.toml`. Defaults to the current directory. |
@@ -248,7 +240,8 @@ or Linux.
 
 Publishing the resulting artifacts remains the author's job. See [Platform
 slices](slices.md#publishing-a-sliced-addon) for the `gpm-package.toml` schema
-and a walkthrough.
+and a walkthrough. Problems that do not stop packaging are printed to stderr as
+[warnings](json-output.md#package).
 
 ## Shell Completion
 

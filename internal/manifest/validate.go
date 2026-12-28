@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -90,17 +91,30 @@ func ValidateAddonName(name string) error {
 	if name == "." || name == ".." {
 		return fmt.Errorf("addon name %q is not a valid directory name", name)
 	}
+	if err := ValidateWindowsFileName(name); err != nil {
+		return fmt.Errorf("addon name %q %w", name, err)
+	}
+	return nil
+}
+
+// ValidateWindowsFileName rejects a single path segment that Windows cannot use
+// as the name of a file or folder. The error reads as the rest of a sentence
+// about the name, so the caller says which name it is.
+func ValidateWindowsFileName(name string) error {
+	if strings.Contains(name, `\`) {
+		return errors.New("must not contain a backslash, which Windows reads as a path separator")
+	}
 	if strings.ContainsFunc(name, unicode.IsControl) {
-		return fmt.Errorf("addon name %q must not contain a control character", name)
+		return errors.New("must not contain a control character")
 	}
 	if index := strings.IndexAny(name, WindowsForbiddenCharacters); index >= 0 {
-		return fmt.Errorf("addon name %q must not contain %q, which Windows does not allow in a file name", name, rune(name[index]))
+		return fmt.Errorf("must not contain %q, which Windows does not allow in a file name", rune(name[index]))
 	}
 	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
-		return fmt.Errorf("addon name %q must not end with a dot or a space, which Windows removes", name)
+		return errors.New("must not end with a dot or a space, which Windows removes")
 	}
 	if isWindowsDeviceName(name) {
-		return fmt.Errorf("addon name %q is reserved by Windows for a device", name)
+		return errors.New("is reserved by Windows for a device")
 	}
 	if isInstallerName(name) {
 		return fmt.Errorf("addon name %q is reserved by gpm, which uses names ending in %q or beginning with %q for its own folders",

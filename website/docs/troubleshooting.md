@@ -361,6 +361,37 @@ contains it to `exclude`.
 An error saying that copying symbolic links would exceed the maximum extracted
 size means the copies are too large. Raise `--max-extract-size`.
 
+## A Symbolic Link Was Checked Out As A Plain File
+
+On Windows, `gpm package` stops when Git recorded a symbolic link but wrote a
+plain text file in its place. The archive would hold that text file instead of
+the link.
+
+1. Turn on Developer Mode in the Windows settings.
+2. In the addon's repository, allow Git to create links:
+
+   ```powershell
+   git config core.symlinks true
+   ```
+
+3. In the addon's folder, delete each file that the error names and restore it:
+
+   ```powershell
+   Remove-Item bin\example
+   git checkout -- bin/example
+   ```
+
+   If the error says that a file is `recorded as` a different spelling, use that
+   spelling in the `git checkout` command.
+
+If you replaced the link with a regular file on purpose, Git may still have it
+recorded as a link. Record it again as a file, from the addon's folder:
+
+```powershell
+git rm --cached bin/example
+git add bin/example
+```
+
 ## A Path Is Too Long On Windows
 
 Many Windows programs cannot open paths longer than about 260 characters. `gpm`

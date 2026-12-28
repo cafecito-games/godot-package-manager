@@ -9,6 +9,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// packageAddon is overridden in tests.
+var packageAddon = packager.Package
+
 // newPackageCommand builds `gpm package`.
 //
 // Unlike every other subcommand it does not go through loadProject: `gpm
@@ -28,7 +31,7 @@ func newPackageCommand(opts *Options) *cobra.Command {
 		Args: usageNoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			verbosef(cmd, opts, "config: %s\n", filepath.Join(directory, packager.ConfigFileName))
-			result, err := packager.Package(packager.Options{
+			result, err := packageAddon(packager.Options{
 				Directory:       directory,
 				OutputDirectory: outputDirectory,
 				Version:         version,
@@ -37,6 +40,9 @@ func newPackageCommand(opts *Options) *cobra.Command {
 				return err
 			}
 			verbosef(cmd, opts, "index: %s\n", result.Index)
+			for _, warning := range result.Warnings {
+				warnf(cmd, opts, "%s", warning)
+			}
 			return output.Render(cmd.OutOrStdout(), opts.JSON, result, func() {
 				if opts.Quiet {
 					return

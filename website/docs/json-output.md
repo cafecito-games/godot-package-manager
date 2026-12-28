@@ -189,6 +189,29 @@ array with the same `id`, `file`, `size`, and `sha256` shape:
 }
 ```
 
+The result carries a `warnings` array when the archives were written but
+something about them needs your attention:
+
+```json
+{
+  "warnings": [
+    "..."
+  ]
+}
+```
+
+Warnings report:
+
+- File names that Windows cannot use, and paths that [differ only in letter
+  case](slices.md#file-names).
+- On Windows, that no [`executable`](slices.md#executable-files) list is set.
+- On Windows, that `gpm` could not check for [broken symbolic
+  links](slices.md#packaging-on-windows).
+
+As with [installs](#warnings), the field is omitted when there are no warnings,
+warnings never change the exit code, and without `--json` each one is printed to
+stderr as `warning: ...` unless `--quiet` is set.
+
 ## AssetLib Search
 
 `gpm --json assetlib search <query>` emits AssetLib result objects:

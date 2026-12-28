@@ -66,13 +66,6 @@ To upgrade, extract the newer zip over the same folder.
 Mode, symbolic links inside addons are installed as copies. See
 [Symbolic Links](sources.md#symbolic-links).
 
-:::warning
-
-Do not run `gpm package` on Windows yet. The archives it writes there may be
-wrong. Package addons on macOS or Linux.
-
-:::
-
 ### SmartScreen Warning
 
 The Windows binary is not code-signed, so Microsoft Defender SmartScreen may

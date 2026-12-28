@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -67,6 +68,29 @@ func RequirePermissionEnforcement(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root bypasses permission bits")
 	}
+}
+
+// RequireNonWindowsFileNames skips a test that creates files whose names Windows
+// does not allow.
+func RequireNonWindowsFileNames(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot create files with these names")
+	}
+}
+
+// IgnoresFileNameCase reports whether the filesystem holding directory treats
+// names that differ only by case as one file, which macOS and Windows do by
+// default.
+func IgnoresFileNameCase(t *testing.T, directory string) bool {
+	t.Helper()
+	probe, err := os.MkdirTemp(directory, "case-probe-")
+	if err != nil {
+		t.Fatalf("creating a probe folder: %v", err)
+	}
+	defer func() { _ = os.Remove(probe) }()
+	_, err = os.Stat(filepath.Join(directory, strings.ToUpper(filepath.Base(probe))))
+	return err == nil
 }
 
 // SetTemporaryDirectory points os.TempDir at directory for the rest of the test.
