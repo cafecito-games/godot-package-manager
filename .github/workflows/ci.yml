@@ -56,3 +56,28 @@ jobs:
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.16.0
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build ./...
+
+      - name: Build for arm64
+        env:
+          GOARCH: arm64
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      # The race detector needs cgo and a C compiler; the Linux job covers it.
+      - name: Test
+        run: go test ./...
