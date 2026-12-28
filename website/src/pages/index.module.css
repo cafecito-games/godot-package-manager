@@ -135,6 +135,11 @@
   grid-column: 1 / -1;
 }
 
+.logo {
+  display: block;
+  margin-bottom: 1.5rem;
+}
+
 .title {
   font-family: 'Geist', sans-serif;
   font-weight: 700;

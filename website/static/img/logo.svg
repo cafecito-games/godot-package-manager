@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="gpm: a bowerbird bringing a blue package to its bower">
+  <rect width="512" height="512" rx="116" fill="#FBF0DC"/>
+  <g transform="translate(20.5 14) scale(.92)">
+  <g id="bower" fill="none" stroke-linecap="round">
+    <path stroke="#8F5526" stroke-width="13" d="M74 440C8 340 2 210 66 150"/>
+    <path stroke="#8F5526" stroke-width="12" d="M124 440C60 340 54 210 150 62"/>
+    <path stroke="#C9843D" stroke-width="14" d="M110 440C34 340 28 210 104 74"/>
+    <path stroke="#E9B063" stroke-width="13" d="M92 440C40 340 34 210 44 112"/>
+    <path stroke="#E9B063" stroke-width="13" d="M136 440C30 340 24 210 128 98"/>
+    <path stroke="#C9843D" stroke-width="11" d="M84 440C22 340 16 210 88 120"/>
+  </g>
+  <use href="#bower" transform="matrix(-1 0 0 1 512 0)"/>
+  <path d="M62 444H450" stroke="#8F5526" stroke-width="15" stroke-linecap="round"/>
+  <path fill="none" stroke="#6F7FA6" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" d="M222 390V435H248M274 384V435H300"/>
+  <path fill="#8FA8BF" d="M306 190L382 194C366 212 340 220 312 216Z"/>
+  <path fill="#B9CCDD" d="M296 136C334 134 368 152 388 184L300 192Z"/>
+  <path fill="#1B2352" d="M330 170C322 116 282 86 236 92C186 98 158 138 153 190C146 254 122 320 82 392C76 404 84 414 97 411L148 401C166 397 180 393 196 397C242 412 304 398 332 352C358 308 352 256 338 222C332 206 332 190 330 170Z"/>
+  <path fill="#2F3E8C" d="M176 232C206 210 256 222 270 264C282 304 246 348 194 360C168 366 146 372 122 384C146 336 158 280 176 232Z"/>
+  <path fill="none" stroke="#5A72D6" stroke-width="10" stroke-linecap="round" d="M190 268C200 296 188 322 166 342M226 262C236 292 224 320 202 338"/>
+  <circle cx="278" cy="154" r="25" fill="#A78BFA"/>
+  <circle cx="282" cy="154" r="13.5" fill="#120F2E"/>
+  <circle cx="288" cy="148" r="5" fill="#fff"/>
+  <g stroke-linejoin="round" stroke-width="4" transform="rotate(8 388 196)">
+    <polygon fill="#7CC8F8" stroke="#7CC8F8" points="388.0,154.0 424.4,175.0 388.0,196.0 351.6,175.0"/>
+    <polygon fill="#3E9BE0" stroke="#3E9BE0" points="351.6,175.0 388.0,196.0 388.0,238.0 351.6,217.0"/>
+    <polygon fill="#2272B8" stroke="#2272B8" points="424.4,175.0 388.0,196.0 388.0,238.0 424.4,217.0"/>
+  </g>
+  <g stroke-linejoin="round" stroke-width="4">
+    <polygon fill="#7CC8F8" stroke="#7CC8F8" points="366.0,376.0 391.1,390.5 366.0,405.0 340.9,390.5"/>
+    <polygon fill="#3E9BE0" stroke="#3E9BE0" points="340.9,390.5 366.0,405.0 366.0,434.0 340.9,419.5"/>
+    <polygon fill="#2272B8" stroke="#2272B8" points="391.1,390.5 366.0,405.0 366.0,434.0 391.1,419.5"/>
+  </g>
+  <circle cx="158" cy="424" r="13" fill="#3E9BE0"/>
+  </g>
+</svg>
