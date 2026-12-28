@@ -22,3 +22,43 @@ func writeRepository(t *testing.T, line string, files map[string]string) string 
 	}
 	return root
 }
+
+// packageAsOnWindows makes Package behave as it does on a Windows host, or as it
+// does elsewhere, for the rest of the test.
+func packageAsOnWindows(t *testing.T, windows bool) {
+	t.Helper()
+	original := hostIsWindows
+	t.Cleanup(func() { hostIsWindows = original })
+	hostIsWindows = windows
+}
+
+func TestPackageWarnsOnWindowsWhenExecutableFilesAreNotDeclared(t *testing.T) {
+	cases := []struct {
+		name    string
+		windows bool
+		line    string
+		warns   bool
+	}{
+		{"absent on Windows", true, "", true},
+		{"empty on Windows", true, "executable = []", false},
+		{"present on Windows", true, `executable = ["helper"]`, false},
+		{"absent elsewhere", false, "", false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			packageAsOnWindows(t, testCase.windows)
+			root := writeRepository(t, testCase.line, map[string]string{"helper": "helper"})
+			initializeRepository(t, root, "sha1")
+
+			result, err := Package(Options{Directory: root})
+			require.NoError(t, err)
+			if !testCase.warns {
+				require.Empty(t, result.Warnings)
+				return
+			}
+			require.Len(t, result.Warnings, 1)
+			require.Contains(t, result.Warnings[0], "[package] executable")
+			require.Contains(t, result.Warnings[0], ConfigFileName)
+		})
+	}
+}

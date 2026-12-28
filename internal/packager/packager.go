@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 
@@ -29,6 +30,10 @@ const DefaultOutputDirectory = "dist"
 // scheme; the grammar of a resource path, and every rule it obeys, stay
 // internal/slice's.
 const resourcePrefix = "res://"
+
+// hostIsWindows reports whether this host may lack symlinks and has no executable
+// bits. It is overridden in tests.
+var hostIsWindows = runtime.GOOS == "windows"
 
 // Options are the inputs `gpm package` collects from its flags.
 type Options struct {
@@ -126,6 +131,24 @@ func Package(options Options) (*Result, error) {
 	}
 	defer func() { _ = tree.close() }()
 
+	var warnings []string
+	if hostIsWindows {
+		warning, err := checkSymlinkCheckout(tree)
+		if err != nil {
+			return nil, err
+		}
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
+		if config.Package.Executable == nil {
+			warnings = append(warnings, fmt.Sprintf(
+				"Windows does not record which files are executable, so none are marked executable in the archives; list them in [package] executable in %s, or set it to [] if there are none",
+				ConfigFileName,
+			))
+		}
+	}
+	warnings = append(warnings, portablePathWarnings(tree.paths())...)
+
 	if config.Package.Executable != nil {
 		if err := tree.declareExecutables(config.Package.Executable); err != nil {
 			return nil, err
@@ -199,7 +222,7 @@ func Package(options Options) (*Result, error) {
 		Name:     config.Package.Name,
 		Version:  version,
 		Index:    indexPath,
-		Warnings: portablePathWarnings(tree.paths()),
+		Warnings: warnings,
 	}
 	if len(artifactMembership) > 0 {
 		index.Format = 2
