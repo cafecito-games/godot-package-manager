@@ -58,9 +58,13 @@ func checkSymlinkCheckout(tree *addonTree) (warning string, err error) {
 //
 // The ":/" pathspec lists the whole repository. Git compares paths with case, so
 // listing only directory would return nothing if the index spells it
-// differently, which a rename that changes only case leaves behind.
+// differently, which a rename that changes only case leaves behind. A user can
+// set GIT_LITERAL_PATHSPECS, which would make ":/" an ordinary file name that
+// matches nothing, so the command turns that off.
 func indexEntries(directory string) ([]gitcommand.IndexEntry, error) {
-	listing, err := gitcommand.Command(context.Background(), directory, "ls-files", "-s", "-z", "--", ":/").Output()
+	listing, err := gitcommand.Command(
+		context.Background(), directory, "--no-literal-pathspecs", "ls-files", "-s", "-z", "--", ":/",
+	).Output()
 	if errors.Is(err, exec.ErrNotFound) {
 		return nil, errors.New("git was not found")
 	}

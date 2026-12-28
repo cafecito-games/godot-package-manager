@@ -109,6 +109,18 @@ func TestPackageIgnoresAnotherFileWhoseNameDiffersByCase(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestPackageChecksSymlinksWhenTheUserSetsLiteralPathspecs(t *testing.T) {
+	packageAsOnWindows(t, true)
+	root := writeRepository(t, noExecutables, map[string]string{"current": "library"})
+	initializeRepository(t, root, "sha1")
+	recordInIndex(t, root, gitcommand.SymlinkMode, 0, "current", "library")
+	t.Setenv("GIT_LITERAL_PATHSPECS", "1")
+
+	_, err := Package(Options{Directory: root})
+	require.Equal(t, output.ExitManifest, output.CodeFor(err))
+	require.ErrorContains(t, err, `"current"`)
+}
+
 func TestPackageDoesNotCheckSymlinksOnOtherHosts(t *testing.T) {
 	packageAsOnWindows(t, false)
 	root := writeRepository(t, noExecutables, map[string]string{"current": "library"})
