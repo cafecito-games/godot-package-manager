@@ -4,10 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,7 +78,7 @@ func TestLoadStateCorruptIsEmptyAndNonFatal(t *testing.T) {
 }
 
 func TestLoadStateUnreadableIsAnError(t *testing.T) {
-	requireNonRoot(t)
+	testsupport.RequirePermissionEnforcement(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".gpm-state.toml")
 	require.NoError(t, os.WriteFile(path, []byte("[addons]\n"), 0o200))
@@ -154,7 +154,7 @@ func TestStateSaveReplayIsAByteIdenticalNoOp(t *testing.T) {
 }
 
 func TestStateSaveLeavesNothingBehindOnFailure(t *testing.T) {
-	requireNonRoot(t)
+	testsupport.RequirePermissionEnforcement(t)
 	state := &State{Addons: map[string]StateEntry{
 		"limboai": {ResolvedVersion: "v1.4.0", Slices: []string{"core"}},
 	}}
@@ -198,16 +198,4 @@ func TestStateSaveLeavesNothingBehindOnFailure(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, leftovers)
 	})
-}
-
-// requireNonRoot skips a test that depends on filesystem permissions being
-// enforced, which they are not for root or on Windows.
-func requireNonRoot(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("directory permission bits are not enforced the same way on Windows")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("running as root bypasses the directory permission bits this test relies on")
-	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/cafecito-games/godot-package-manager/internal/manifest"
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/source"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 	"github.com/stretchr/testify/require"
 )
 
@@ -134,7 +135,7 @@ func TestInstallRollbackOnCopyFailure(t *testing.T) {
 	badFetched := t.TempDir()
 	writeTree(t, badFetched, map[string]string{"plugin.cfg": "new"})
 	symlinkPath := filepath.Join(badFetched, "evil_link")
-	require.NoError(t, os.Symlink("/etc/passwd", symlinkPath))
+	testsupport.Symlink(t, "/etc/passwd", symlinkPath)
 
 	err = Install(source.FetchResult{Dir: badFetched}, manifest.AddonSpec{Name: "dlg"}, addonsDir)
 	require.Error(t, err)
@@ -152,7 +153,7 @@ func TestInstallRejectsSymlink(t *testing.T) {
 		addonsDir := t.TempDir()
 		fetched := t.TempDir()
 		writeTree(t, fetched, map[string]string{"plugin.cfg": "x"})
-		require.NoError(t, os.Symlink("/etc/passwd", filepath.Join(fetched, "link_to_secret")))
+		testsupport.Symlink(t, "/etc/passwd", filepath.Join(fetched, "link_to_secret"))
 
 		err := Install(source.FetchResult{Dir: fetched}, manifest.AddonSpec{Name: "dlg"}, addonsDir)
 		require.Error(t, err)
@@ -164,7 +165,7 @@ func TestInstallRejectsSymlink(t *testing.T) {
 		addonsDir := t.TempDir()
 		fetched := t.TempDir()
 		writeTree(t, fetched, map[string]string{"plugin.cfg": "x"})
-		require.NoError(t, os.Symlink("../../secret", filepath.Join(fetched, "evil")))
+		testsupport.Symlink(t, "../../secret", filepath.Join(fetched, "evil"))
 
 		err := Install(source.FetchResult{Dir: fetched}, manifest.AddonSpec{Name: "dlg"}, addonsDir)
 		require.Error(t, err)
@@ -179,7 +180,7 @@ func TestInstallRejectsSymlink(t *testing.T) {
 			"outside.txt":           "secret",
 			"addons/dlg/plugin.cfg": "x",
 		})
-		require.NoError(t, os.Symlink("../../outside.txt", filepath.Join(fetched, "addons", "dlg", "leak")))
+		testsupport.Symlink(t, "../../outside.txt", filepath.Join(fetched, "addons", "dlg", "leak"))
 
 		err := Install(source.FetchResult{Dir: fetched}, manifest.AddonSpec{Name: "dlg"}, addonsDir)
 		require.Error(t, err)
@@ -192,8 +193,8 @@ func TestInstallRejectsSymlink(t *testing.T) {
 		fetched := t.TempDir()
 		writeTree(t, fetched, map[string]string{"plugin.cfg": "x"})
 		require.NoError(t, os.MkdirAll(filepath.Join(fetched, "a", "b"), 0o755))
-		require.NoError(t, os.Symlink("../..", filepath.Join(fetched, "a", "b", "up")))
-		require.NoError(t, os.Symlink("up/../secret", filepath.Join(fetched, "a", "b", "escape")))
+		testsupport.Symlink(t, "../..", filepath.Join(fetched, "a", "b", "up"))
+		testsupport.Symlink(t, "up/../secret", filepath.Join(fetched, "a", "b", "escape"))
 
 		err := Install(source.FetchResult{Dir: fetched}, manifest.AddonSpec{Name: "dlg"}, addonsDir)
 		require.Error(t, err)
@@ -206,7 +207,7 @@ func TestInstallRejectsSymlink(t *testing.T) {
 		outside := t.TempDir()
 		writeTree(t, outside, map[string]string{"dlg/plugin.cfg": "secret"})
 		fetched := t.TempDir()
-		require.NoError(t, os.Symlink(outside, filepath.Join(fetched, "addons")))
+		testsupport.Symlink(t, outside, filepath.Join(fetched, "addons"))
 
 		err := Install(source.FetchResult{Dir: fetched}, manifest.AddonSpec{
 			Name: "dlg", SourcePath: "addons/dlg",
@@ -226,10 +227,10 @@ func TestInstallMaterializesContainedFrameworkSymlinks(t *testing.T) {
 		"addons/SwiftGodot/bin/SwiftGodot.framework/Versions/A/SwiftGodot":     "binary",
 		"addons/SwiftGodot/bin/SwiftGodot.framework/Versions/A/Resources/Info": "plist",
 	})
-	require.NoError(t, os.Symlink("A", filepath.Join(frameworkPath, "Versions", "Current")))
-	require.NoError(t, os.Symlink("Versions/Current/SwiftGodot", filepath.Join(frameworkPath, "SwiftGodot")))
-	require.NoError(t, os.Symlink("Versions/Current/Resources", filepath.Join(frameworkPath, "Resources")))
-	require.NoError(t, os.Symlink("Versions/Current/Headers", filepath.Join(frameworkPath, "Headers")))
+	testsupport.Symlink(t, "A", filepath.Join(frameworkPath, "Versions", "Current"))
+	testsupport.Symlink(t, "Versions/Current/SwiftGodot", filepath.Join(frameworkPath, "SwiftGodot"))
+	testsupport.Symlink(t, "Versions/Current/Resources", filepath.Join(frameworkPath, "Resources"))
+	testsupport.Symlink(t, "Versions/Current/Headers", filepath.Join(frameworkPath, "Headers"))
 
 	require.NoError(t, Install(source.FetchResult{Dir: fetched}, manifest.AddonSpec{Name: "SwiftGodot"}, addonsDir))
 

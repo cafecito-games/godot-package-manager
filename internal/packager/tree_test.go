@@ -3,11 +3,13 @@ package packager
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 func TestWalkAddonTreeCollectsRegularFilesInOrder(t *testing.T) {
@@ -20,8 +22,9 @@ func TestWalkAddonTreeCollectsRegularFilesInOrder(t *testing.T) {
 
 	tree, err := walkAddonTree(root, ".")
 	require.NoError(t, err)
+	defer func() { require.NoError(t, tree.close()) }()
 	require.Equal(t, []string{"bin/library.so", "bin/nested/data.bin", "plugin.gd"}, tree.paths())
-	require.True(t, tree.files[0].executable)
+	require.Equal(t, runtime.GOOS != "windows", tree.files[0].executable, "Windows has no executable bit")
 	require.False(t, tree.files[1].executable)
 }
 
@@ -29,7 +32,7 @@ func TestWalkAddonTreeRejectsASymlink(t *testing.T) {
 	t.Run("absolute target", func(t *testing.T) {
 		root := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(root, "plugin.gd"), []byte("a"), 0o644))
-		require.NoError(t, os.Symlink(filepath.Join(root, "plugin.gd"), filepath.Join(root, "alias.gd")))
+		testsupport.Symlink(t, filepath.Join(root, "plugin.gd"), filepath.Join(root, "alias.gd"))
 
 		_, err := walkAddonTree(root, ".")
 		require.Error(t, err)
@@ -42,7 +45,7 @@ func TestWalkAddonTreeRejectsASymlink(t *testing.T) {
 	t.Run("parent traversal escape", func(t *testing.T) {
 		root := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(root, "plugin.gd"), []byte("a"), 0o644))
-		require.NoError(t, os.Symlink("../secret", filepath.Join(root, "escape")))
+		testsupport.Symlink(t, "../secret", filepath.Join(root, "escape"))
 
 		_, err := walkAddonTree(root, ".")
 		require.Error(t, err)
@@ -55,8 +58,8 @@ func TestWalkAddonTreeRejectsASymlink(t *testing.T) {
 		root := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(root, "a", "b"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(root, "plugin.gd"), []byte("a"), 0o644))
-		require.NoError(t, os.Symlink("../..", filepath.Join(root, "a", "b", "up")))
-		require.NoError(t, os.Symlink("up/../secret", filepath.Join(root, "a", "b", "escape")))
+		testsupport.Symlink(t, "../..", filepath.Join(root, "a", "b", "up"))
+		testsupport.Symlink(t, "up/../secret", filepath.Join(root, "a", "b", "escape"))
 
 		_, err := walkAddonTree(root, ".")
 		require.Error(t, err)
@@ -72,10 +75,10 @@ func TestWalkAddonTreeAcceptsContainedRelativeSymlinks(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(frameworkPath, "Versions", "A", "Resources"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(frameworkPath, "Versions", "A", "addon"), []byte("binary"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(frameworkPath, "Versions", "A", "Resources", "Info.plist"), []byte("plist"), 0o644))
-	require.NoError(t, os.Symlink("A", filepath.Join(frameworkPath, "Versions", "Current")))
-	require.NoError(t, os.Symlink("Versions/Current/addon", filepath.Join(frameworkPath, "addon")))
-	require.NoError(t, os.Symlink("Versions/Current/Resources", filepath.Join(frameworkPath, "Resources")))
-	require.NoError(t, os.Symlink("Versions/Current/Headers", filepath.Join(frameworkPath, "Headers")))
+	testsupport.Symlink(t, "A", filepath.Join(frameworkPath, "Versions", "Current"))
+	testsupport.Symlink(t, "Versions/Current/addon", filepath.Join(frameworkPath, "addon"))
+	testsupport.Symlink(t, "Versions/Current/Resources", filepath.Join(frameworkPath, "Resources"))
+	testsupport.Symlink(t, "Versions/Current/Headers", filepath.Join(frameworkPath, "Headers"))
 
 	tree, err := walkAddonTree(root, ".")
 	require.NoError(t, err)
@@ -112,6 +115,7 @@ func TestAddonTreeResolvesADirectoryBundleToItsFiles(t *testing.T) {
 
 	tree, err := walkAddonTree(root, ".")
 	require.NoError(t, err)
+	defer func() { require.NoError(t, tree.close()) }()
 	require.Equal(t,
 		[]string{"bin/addon.framework/Info.plist", "bin/addon.framework/Versions/A/addon"},
 		tree.resolve("bin/addon.framework"),
@@ -124,7 +128,7 @@ func TestAddonTreeResolvesADirectoryBundleToItsFiles(t *testing.T) {
 func TestOpenAddonRootRefusesASymlinkedComponent(t *testing.T) {
 	repository := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(repository, "real", "addon"), 0o755))
-	require.NoError(t, os.Symlink(filepath.Join(repository, "real"), filepath.Join(repository, "addons")))
+	testsupport.Symlink(t, filepath.Join(repository, "real"), filepath.Join(repository, "addons"))
 
 	_, err := openAddonRoot(repository, "addons/addon")
 	require.Error(t, err)

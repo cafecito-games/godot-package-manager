@@ -15,6 +15,7 @@ import (
 	"github.com/cafecito-games/godot-package-manager/internal/project"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
 	"github.com/cafecito-games/godot-package-manager/internal/source"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 // countingFetcher wraps fakeFetcher with a call count, so a test can assert
@@ -205,9 +206,7 @@ func TestSymlinkedAddonDevelopmentCheckoutIsNotReplaced(t *testing.T) {
 	installRoot := filepath.Join(addonsDir, "dlg")
 	developmentRoot := filepath.Join(projectRoot, "dlg-development")
 	require.NoError(t, os.Rename(installRoot, developmentRoot))
-	if err := os.Symlink(developmentRoot, installRoot); err != nil {
-		t.Skipf("creating a directory symlink is not supported: %v", err)
-	}
+	testsupport.Symlink(t, developmentRoot, installRoot)
 	require.NoError(t, os.WriteFile(filepath.Join(developmentRoot, "plugin.cfg"), []byte("development edit"), 0o644))
 
 	_, err = runner.InstallAddons(context.Background(), addonManifest, nil, ModeInstall)
@@ -376,9 +375,7 @@ func TestAFailedLockWriteLeavesNothingVouchedFor(t *testing.T) {
 // its caller. A merged slice set or a git checkout can be large, and leaving one
 // in the system temporary directory is a leak the user never sees.
 func TestAFailedStateInvalidationRemovesTheFetchedTree(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("a read-only directory does not constrain root")
-	}
+	testsupport.RequirePermissionEnforcement(t)
 	projectRoot := t.TempDir()
 	stateDir := filepath.Join(projectRoot, "state")
 	require.NoError(t, os.MkdirAll(stateDir, 0o755))

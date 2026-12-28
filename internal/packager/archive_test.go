@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 func TestWriteArchiveEmitsOneSortedEntryPerRegularFile(t *testing.T) {
@@ -42,7 +44,7 @@ func TestWriteArchiveEmitsOneSortedEntryPerRegularFile(t *testing.T) {
 		require.Equal(t, uint16(zip.Deflate), entry.Method)
 	}
 	require.Equal(t, []string{"bin/library.so", "generated.gdextension", "plugin.gd"}, names)
-	require.Equal(t, os.FileMode(0o755), reader.File[0].Mode().Perm())
+	require.Equal(t, testsupport.PackagedExecutableMode(), reader.File[0].Mode().Perm())
 	require.Equal(t, os.FileMode(0o644), reader.File[1].Mode().Perm())
 	require.Equal(t, os.FileMode(0o644), reader.File[2].Mode().Perm())
 }
@@ -103,7 +105,7 @@ func TestWriteArchiveRefusesASourceReplacedByASymlink(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "secret")
 	require.NoError(t, os.WriteFile(outside, []byte("secret"), 0o644))
 	require.NoError(t, os.Remove(source))
-	require.NoError(t, os.Symlink(outside, source))
+	testsupport.Symlink(t, outside, source)
 
 	archivePath := filepath.Join(t.TempDir(), "addon-core.zip")
 	err = writeArchive(archivePath, []archiveFile{tree.archiveFileAt("plugin.gd")})
@@ -118,8 +120,8 @@ func TestWriteArchiveEmitsContainedSymlinkEntriesReproducibly(t *testing.T) {
 	frameworkPath := filepath.Join(directory, "SwiftGodot.framework")
 	require.NoError(t, os.MkdirAll(filepath.Join(frameworkPath, "Versions", "A"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(frameworkPath, "Versions", "A", "SwiftGodot"), []byte("macho"), 0o755))
-	require.NoError(t, os.Symlink("A", filepath.Join(frameworkPath, "Versions", "Current")))
-	require.NoError(t, os.Symlink("Versions/Current/SwiftGodot", filepath.Join(frameworkPath, "SwiftGodot")))
+	testsupport.Symlink(t, "A", filepath.Join(frameworkPath, "Versions", "Current"))
+	testsupport.Symlink(t, "Versions/Current/SwiftGodot", filepath.Join(frameworkPath, "SwiftGodot"))
 
 	tree, err := walkAddonTree(directory, ".")
 	require.NoError(t, err)

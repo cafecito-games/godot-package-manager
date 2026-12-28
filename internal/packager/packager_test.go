@@ -16,6 +16,7 @@ import (
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/packager"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
+	"github.com/cafecito-games/godot-package-manager/internal/testsupport"
 )
 
 // multiPlatformExtension is a synthetic .gdextension covering the shapes the
@@ -397,7 +398,7 @@ version    = "1.2.3"
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reader.Close()) }()
 	require.Len(t, reader.File, 1)
-	require.Equal(t, os.FileMode(0o755), reader.File[0].Mode().Perm())
+	require.Equal(t, testsupport.PackagedExecutableMode(), reader.File[0].Mode().Perm())
 }
 
 func TestPackagePlacesExtrasInTheNamedSlice(t *testing.T) {
@@ -548,6 +549,7 @@ version    = "1.2.3"
 }
 
 func TestPackageWritesTheIndexOnlyAfterEveryArchiveExists(t *testing.T) {
+	testsupport.RequirePermissionEnforcement(t)
 	root := writeAddon(t, `
 [package]
 name       = "addon"
