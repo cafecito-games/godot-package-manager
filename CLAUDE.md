@@ -109,7 +109,7 @@ Request flow for an install: `cmd/gpm` → `internal/cli` (cobra commands) → `
   this pattern over introducing network access in tests. Tests use `testify/require` and
   `t.TempDir()`; some end-to-end tests shell out to real `git`.
 - **Untrusted input is treated as hostile.** Addon names, `source_path`, `install_as`, and `exclude`
-  are validated against traversal; the installer re-checks containment, rejects symlinks whose targets
+  are validated against traversal, and names Windows cannot use are rejected on every host; the installer re-checks containment, rejects symlinks whose targets
   are absolute or escape the install root, and downloads are bounded by `--max-download-size` / `--max-extract-size`.
 
 ## Releases

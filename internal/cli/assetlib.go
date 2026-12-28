@@ -293,11 +293,12 @@ func addAndInstallAssetLibSpec(
 	if _, exists := addonManifest.Addons[spec.Name]; exists {
 		return &UsageError{Err: fmt.Errorf("addon %q already exists; pass --name to choose a different manifest key", spec.Name)}
 	}
-	single := &manifest.Manifest{Addons: map[string]manifest.AddonSpec{spec.Name: spec}}
-	if err := single.Validate(); err != nil {
+	addonManifest.SetAddon(spec)
+	// The whole manifest is validated, not only the new entry, because an install
+	// name can collide with an addon that is already declared.
+	if err := addonManifest.Validate(); err != nil {
 		return err
 	}
-	addonManifest.SetAddon(spec)
 	if err := addonManifest.Save(discovered.ManifestPath); err != nil {
 		return err
 	}

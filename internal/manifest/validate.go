@@ -2,11 +2,14 @@ package manifest
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/cafecito-games/godot-package-manager/internal/output"
 	"github.com/cafecito-games/godot-package-manager/internal/slice"
@@ -21,17 +24,48 @@ func (m *Manifest) Validate() error {
 	if err := validateDeclaredPlatforms(m.Project.Platforms); err != nil {
 		return &output.ManifestError{Err: fmt.Errorf("[project]: %w", err)}
 	}
-	for name, addon := range m.Addons {
-		if err := validateSpec(name, addon); err != nil {
+	// Sorted so a manifest with several problems always reports the same one.
+	names := slices.Sorted(maps.Keys(m.Addons))
+	for _, name := range names {
+		if err := validateSpec(name, m.Addons[name]); err != nil {
 			return &output.ManifestError{Err: err}
+		}
+	}
+	if err := m.validateInstallNames(names); err != nil {
+		return &output.ManifestError{Err: err}
+	}
+	return nil
+}
+
+// validateInstallNames rejects two addons that would install into one folder.
+// Case is ignored because Windows and default macOS volumes ignore it, and a
+// manifest is shared between hosts. names holds the sorted keys of m.Addons.
+func (m *Manifest) validateInstallNames(names []string) error {
+	installName := func(name string) string {
+		addon := m.Addons[name]
+		addon.Name = name
+		return addon.InstallName()
+	}
+	for index, first := range names {
+		for _, second := range names[index+1:] {
+			if strings.EqualFold(installName(first), installName(second)) {
+				return fmt.Errorf(
+					"addons %q and %q install as %q and %q, which are the same folder when case is ignored; set a different install_as on one of them",
+					first, second, installName(first), installName(second))
+			}
 		}
 	}
 	return nil
 }
 
+// WindowsForbiddenCharacters are the characters, besides path separators and
+// control characters, that Windows does not allow in a file name.
+const WindowsForbiddenCharacters = `<>:"|?*`
+
 // ValidateAddonName rejects names that could escape the addons directory when
-// used as a single path segment. It checks for empty strings, path separators,
-// the relative-traversal components "." and "..", and absolute paths.
+// used as a single path segment, and names Windows cannot use for a folder.
+// The rules are the same on every host because addons.toml is shared: a name
+// that works only on Linux would break a teammate on Windows.
 //
 // It is exported because internal/packager validates an addon name too, and an
 // addon name is a manifest concept: one validator shared from here is what keeps
@@ -40,26 +74,60 @@ func ValidateAddonName(name string) error {
 	if name == "" {
 		return fmt.Errorf("addon name must not be empty")
 	}
-	if filepath.IsAbs(name) {
-		return fmt.Errorf("addon name %q must not be an absolute path", name)
-	}
 	if strings.ContainsAny(name, `/\`) {
 		return fmt.Errorf("addon name %q must not contain path separators", name)
 	}
 	if name == "." || name == ".." {
 		return fmt.Errorf("addon name %q is not a valid directory name", name)
 	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return fmt.Errorf("addon name %q must not contain a control character", name)
+	}
+	if index := strings.IndexAny(name, WindowsForbiddenCharacters); index >= 0 {
+		return fmt.Errorf("addon name %q must not contain %q, which Windows does not allow in a file name", name, rune(name[index]))
+	}
+	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return fmt.Errorf("addon name %q must not end with a dot or a space, which Windows removes", name)
+	}
+	if isWindowsDeviceName(name) {
+		return fmt.Errorf("addon name %q is reserved by Windows for a device", name)
+	}
 	return nil
 }
 
+// isWindowsDeviceName reports whether Windows may open a device instead of a
+// file for name. An extension does not change that, nor do spaces before it.
+//
+// The superscript digits and the two console names are the less known members
+// of the set filepath.IsLocal refuses on Windows.
+func isWindowsDeviceName(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	number, found := strings.CutPrefix(base, "COM")
+	if !found {
+		number, found = strings.CutPrefix(base, "LPT")
+	}
+	return found && utf8.RuneCountInString(number) == 1 && strings.Contains("123456789¹²³", number)
+}
+
 // validateSourcePath rejects source_path values that could escape the fetched
-// source root. Absolute paths and any component equal to ".." are rejected.
+// source root or that mean different paths on different hosts.
 func validateSourcePath(sourcePath string) error {
-	if filepath.IsAbs(sourcePath) {
+	if strings.Contains(sourcePath, `\`) {
+		return fmt.Errorf("source_path %q must use \"/\" separators", sourcePath)
+	}
+	if strings.HasPrefix(sourcePath, "/") {
 		return fmt.Errorf("source_path %q must not be an absolute path", sourcePath)
 	}
-	cleaned := filepath.Clean(sourcePath)
-	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(os.PathSeparator)) {
+	if hasWindowsDrivePrefix(sourcePath) {
+		return fmt.Errorf("source_path %q must not begin with a drive letter", sourcePath)
+	}
+	cleaned := path.Clean(sourcePath)
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 		return fmt.Errorf("source_path %q must not escape the source root", sourcePath)
 	}
 	return nil

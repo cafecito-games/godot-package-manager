@@ -602,7 +602,7 @@ func TestPackageRefusesANameThatCannotBeAnAssetName(t *testing.T) {
 	_, err := packager.Package(packager.Options{Directory: root, OutputDirectory: outputDirectory})
 	require.Error(t, err)
 	require.Equal(t, output.ExitManifest, output.CodeFor(err))
-	require.Contains(t, err.Error(), "colon")
+	require.Contains(t, err.Error(), `must not contain ':'`)
 	remaining, readErr := os.ReadDir(outputDirectory)
 	require.NoError(t, readErr)
 	require.Empty(t, remaining, "a refused name still produced output")
