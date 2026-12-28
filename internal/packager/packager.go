@@ -62,6 +62,9 @@ type Result struct {
 	// Artifacts are format-2 shared archives, sorted by ID. They are downloaded
 	// only as automatic dependencies of selected slices.
 	Artifacts []ArtifactResult `json:"artifacts,omitempty"`
+
+	// Warnings are problems with the archives that did not prevent writing them.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // SliceResult is one published slice of a packaging run.
@@ -192,7 +195,12 @@ func Package(options Options) (*Result, error) {
 		Version: version,
 		Slices:  map[string]*slice.IndexSlice{},
 	}
-	result := &Result{Name: config.Package.Name, Version: version, Index: indexPath}
+	result := &Result{
+		Name:     config.Package.Name,
+		Version:  version,
+		Index:    indexPath,
+		Warnings: portablePathWarnings(tree.paths()),
+	}
 	if len(artifactMembership) > 0 {
 		index.Format = 2
 		index.Artifacts = map[string]*slice.IndexArtifact{}

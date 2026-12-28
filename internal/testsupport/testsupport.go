@@ -69,6 +69,15 @@ func RequirePermissionEnforcement(t *testing.T) {
 	}
 }
 
+// RequireNonWindowsFileNames skips a test that creates files whose names Windows
+// does not allow.
+func RequireNonWindowsFileNames(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot create files with these names")
+	}
+}
+
 // SetTemporaryDirectory points os.TempDir at directory for the rest of the test.
 // Unix reads TMPDIR; Windows reads TMP and then TEMP.
 func SetTemporaryDirectory(t *testing.T, directory string) {

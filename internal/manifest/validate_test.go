@@ -415,6 +415,27 @@ func TestValidateAddonName(t *testing.T) {
 	}
 }
 
+func TestValidateWindowsFileName(t *testing.T) {
+	for _, name := range []string{"plugin.gd", ".gdignore", "with space.txt", "diálogo.gd", "console.gd", "com10"} {
+		t.Run("accepts "+name, func(t *testing.T) {
+			require.NoError(t, ValidateWindowsFileName(name))
+		})
+	}
+	rejected := []struct{ name, want string }{
+		{"aux.gd", "is reserved by Windows for a device"},
+		{"what?.png", "must not contain '?', which Windows does not allow in a file name"},
+		{"a\nb", "must not contain a control character"},
+		{`a\b`, "must not contain a backslash, which Windows reads as a path separator"},
+		{"notes.", "must not end with a dot or a space, which Windows removes"},
+		{"notes ", "must not end with a dot or a space, which Windows removes"},
+	}
+	for _, testCase := range rejected {
+		t.Run("rejects "+strconv.Quote(testCase.name), func(t *testing.T) {
+			require.EqualError(t, ValidateWindowsFileName(testCase.name), testCase.want)
+		})
+	}
+}
+
 func TestValidateAppliesNameRulesToInstallAs(t *testing.T) {
 	m := &Manifest{Addons: map[string]AddonSpec{
 		"x": {Name: "x", Source: SourceGit, URL: "u", Version: "v1", InstallAs: "nul"},
